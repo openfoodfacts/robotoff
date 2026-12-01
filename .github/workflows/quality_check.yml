@@ -57,7 +57,7 @@ jobs:
       #----------------------------------------------
       # Upload test coverage
       #----------------------------------------------
-      - uses: codecov/codecov-action@v7.0.0
+      - uses: codecov/codecov-action@v7.1.1
         if: github.actor != 'dependabot[bot]'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
