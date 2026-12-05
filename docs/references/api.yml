@@ -2168,24 +2168,24 @@ components:
       required: true
       description: The barcode of the product
       schema:
-        type: integer
-        example: 5410041040807
+        type: string
+        example: "5410041040807"
     barcode:
       name: barcode
       in: query
       required: true
       description: The barcode of the product
       schema:
-        type: integer
-        example: 5410041040807
+        type: string
+        example: "5410041040807"
     barcode_optional:
       name: barcode
       in: query
       required: false
       description: Filter by barcode value
       schema:
-        type: integer
-        example: 5410041040807
+        type: string
+        example: "5410041040807"
     insight_filter_annotated:
       name: annotated
       in: query
