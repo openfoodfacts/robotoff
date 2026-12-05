@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.85.15](https://github.com/openfoodfacts/robotoff/compare/v1.85.14...v1.85.15) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ocr:** detect Corsican EMB packager codes (2A/2B) ([#1992](https://github.com/openfoodfacts/robotoff/issues/1992)) ([0667744](https://github.com/openfoodfacts/robotoff/commit/06677446f8a0c018e003739d72dae74f1d717eea))
+* **products:** fall back to obsolete product collection ([#1934](https://github.com/openfoodfacts/robotoff/issues/1934)) ([a679624](https://github.com/openfoodfacts/robotoff/commit/a679624e979d204fe62bacee815b61ac6c27af54))
+* **triton:** fix load-model command ([#1979](https://github.com/openfoodfacts/robotoff/issues/1979)) ([d404c04](https://github.com/openfoodfacts/robotoff/commit/d404c040a7096408d297ad698dd4afc8c41a1f2c))
+* workflow permissions for: .github/workflows/api-lint.yml ([#1947](https://github.com/openfoodfacts/robotoff/issues/1947)) ([a0a4027](https://github.com/openfoodfacts/robotoff/commit/a0a4027d6d8297e4a737a77614efb357c724a107))
+* workflow permissions for: .github/workflows/crowdin.yml ([#1944](https://github.com/openfoodfacts/robotoff/issues/1944)) ([38d56c0](https://github.com/openfoodfacts/robotoff/commit/38d56c0f561ed4ea412e19fe2bdb9b03894f7ad3))
+* workflow permissions for: .github/workflows/github-projects.yml ([#1946](https://github.com/openfoodfacts/robotoff/issues/1946)) ([a9e900f](https://github.com/openfoodfacts/robotoff/commit/a9e900ffc7c7bef525529e1701cddd036c69010d))
+* workflow permissions for: .github/workflows/semantic-pr.yml ([#1940](https://github.com/openfoodfacts/robotoff/issues/1940)) ([a23fc93](https://github.com/openfoodfacts/robotoff/commit/a23fc931d5f97058b4f91f20e07227c0b56edcfb))
+
+
+### Technical
+
+* **deps:** bump certifi from 2026.1.4 to 2026.10.18 ([#1983](https://github.com/openfoodfacts/robotoff/issues/1983)) ([19297b8](https://github.com/openfoodfacts/robotoff/commit/19297b86733e7df6a32a10d46f05f438a2402f08))
+* **deps:** bump the all-actions group across 1 directory with 8 updates ([#1998](https://github.com/openfoodfacts/robotoff/issues/1998)) ([e20e4fe](https://github.com/openfoodfacts/robotoff/commit/e20e4fe722eeb0bcc36568f775e0c794eac0e401))
+* **deps:** bump virtualenv from 21.7.13 to 21.14.13 ([#1977](https://github.com/openfoodfacts/robotoff/issues/1977)) ([56685d0](https://github.com/openfoodfacts/robotoff/commit/56685d010e5249a737a2a492d3bf8932862e885f))
+
 ## [1.85.14](https://github.com/openfoodfacts/robotoff/compare/v1.85.13...v1.85.14) (2026-10-20)
 
 
