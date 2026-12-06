@@ -1758,7 +1758,7 @@ components:
           type: string
           description: Insight type
         barcode:
-          type: integer
+          type: string
           description: Barcode of the product
         countries:
           type: array
@@ -1787,7 +1787,7 @@ components:
       example:
         id: 3cd5aecd-edcc-4237-87d0-6595fc4e53c9
         type: label
-        barcode: 9782012805866
+        barcode: "9782012805866"
         countries:
         - en:france
         - en:united-kingdom
