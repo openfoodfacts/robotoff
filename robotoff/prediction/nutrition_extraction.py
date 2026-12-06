@@ -1,6 +1,7 @@
 import dataclasses
 import functools
 import logging
+import math
 import re
 import time
 import typing
@@ -31,6 +32,12 @@ MODEL_VERSION = f"{MODEL_NAME}-2.0"
 
 # The tokenizer assets are stored in the model directory
 MODEL_DIR = settings.TRITON_MODELS_DIR / f"{MODEL_NAME}/2/model.onnx"
+
+# LayoutLMv3 supports at most 512 tokens per inference window
+MAX_LENGTH = 512
+STRIDE = 128
+# Matches max_batch_size in models/triton-config/nutrition_extractor/{cpu,gpu}.pbtxt
+MAX_BATCH_SIZE = 4
 
 
 @dataclasses.dataclass
@@ -118,7 +125,7 @@ def predict(
     )
 
     start_time = time.monotonic()
-    results = postprocess(logits[0], words, char_offsets, batch_encoding, id2label)
+    results = postprocess(logits, words, char_offsets, batch_encoding, id2label)
     ml_metrics_logger.info(
         "Post-processing time for %s: %ss", MODEL_NAME, time.monotonic() - start_time
     )
@@ -126,7 +133,11 @@ def predict(
 
 
 def preprocess(
-    image: Image.Image, ocr_result: OCRResult, processor
+    image: Image.Image,
+    ocr_result: OCRResult,
+    processor,
+    max_length: int = MAX_LENGTH,
+    stride: int = STRIDE,
 ) -> (
     tuple[
         list[str], list[tuple[int, int]], list[tuple[int, int, int, int]], BatchEncoding
@@ -192,10 +203,16 @@ def preprocess(
         [words],
         boxes=[bboxes],
         truncation=True,
-        padding=False,
+        padding=True,
+        max_length=max_length,
+        stride=stride,
+        return_overflowing_tokens=True,
         return_tensors="np",
         return_offsets_mapping=True,
         return_special_tokens_mask=True,
+    )
+    batch_encoding["pixel_values"] = np.asarray(
+        batch_encoding["pixel_values"], dtype=np.float32
     )
     return words, char_offsets, bboxes, batch_encoding
 
@@ -245,43 +262,41 @@ def postprocess(
 
 
 @typing.no_type_check
-def gather_pre_entities(
+def _gather_window_pre_entities(
     logits: np.ndarray,
     words: list[str],
     char_offsets: list[tuple[int, int]],
     batch_encoding: BatchEncoding,
     id2label: dict[int, str],
-) -> list[JSONType]:
-    """Gather the pre-entities extracted by the model.
-
-    This function takes as input the predicted logits returned by the model and
-    additional preprocessing outputs (words, char_offsets, batch_encoding) and returns a
-    list of pre-entities with the following fields:
-
-    - `word`: the word corresponding to the entity (string)
-    - `entity`: the entity type (string, ex: "ENERGY_KCAL_100G")
-    - `score`: the score of the entity (float)
-    - `index`: the index of the word in the input
-    - `char_start`: the character start index of the entity
-    - `char_end`: the character end index of the entity
-
-    :param logits: the predicted logits
-    :param words: the words corresponding to the input
-    :param char_offsets: the character offsets of the words
-    :param batch_encoding: the BatchEncoding returned by the tokenizer
-    :param id2label: a dictionary mapping label IDs to label names
-    :return: a list of pre-entities
-    """
-    special_tokens_mask = batch_encoding.special_tokens_mask[0]
+    window_idx: int,
+    num_windows: int,
+) -> list[tuple[int, float, list[JSONType]]]:
+    """Gather per-word pre-entities and window-edge margins for one chunk window."""
+    special_tokens_mask = batch_encoding.special_tokens_mask[window_idx]
 
     maxes = np.max(logits, axis=-1, keepdims=True)
     shifted_exp = np.exp(logits - maxes)
     scores = shifted_exp / shifted_exp.sum(axis=-1, keepdims=True)
     label_ids = logits.argmax(axis=-1)
 
-    pre_entities = []
+    word_ids = batch_encoding.word_ids(window_idx)
+    content_indices = [
+        idx
+        for idx in range(len(scores))
+        if not special_tokens_mask[idx]
+        and idx < len(word_ids)
+        and word_ids[idx] is not None
+    ]
+    if not content_indices:
+        return []
+
+    first_content_idx = content_indices[0]
+    last_content_idx = content_indices[-1]
+    has_full_left = window_idx == 0
+    has_full_right = window_idx == num_windows - 1
+
+    window_entries: list[tuple[int, float, list[JSONType]]] = []
     previous_word_id = None
-    word_ids = batch_encoding.word_ids()
 
     for idx in range(len(scores)):
         # idx may be out of bounds if the input_ids are padded
@@ -296,7 +311,7 @@ def gather_pre_entities(
 
         # The token is a subword if it has the same word_id as the previous token
         is_subword = word_id == previous_word_id
-        if int(batch_encoding.input_ids[0, idx]) == 3:  # unknown token
+        if int(batch_encoding.input_ids[window_idx, idx]) == 3:  # unknown token
             is_subword = False
 
         if is_subword:
@@ -328,8 +343,72 @@ def gather_pre_entities(
             "char_start": char_offsets[word_id][0],
             "char_end": char_offsets[word_id][1],
         }
-        pre_entities.append(pre_entity)
-    return pre_entities
+        left_dist = math.inf if has_full_left else float(idx - first_content_idx)
+        right_dist = math.inf if has_full_right else float(last_content_idx - idx)
+        margin = min(left_dist, right_dist)
+
+        if window_entries and window_entries[-1][0] == word_id:
+            window_entries[-1][2].append(pre_entity)
+        else:
+            window_entries.append((word_id, margin, [pre_entity]))
+
+    return window_entries
+
+
+@typing.no_type_check
+def gather_pre_entities(
+    logits: np.ndarray,
+    words: list[str],
+    char_offsets: list[tuple[int, int]],
+    batch_encoding: BatchEncoding,
+    id2label: dict[int, str],
+) -> list[JSONType]:
+    """Gather the pre-entities extracted by the model across all token windows.
+
+    When input exceeds `max_length` and is split into overlapping windows, each
+    word keeps the prediction from the window where its token lies furthest from
+    any truncated window boundary.
+
+    :param logits: the predicted logits (2D for a single window or 3D batched across windows)
+    :param words: the words corresponding to the input
+    :param char_offsets: the character offsets of the words
+    :param batch_encoding: the BatchEncoding returned by the tokenizer
+    :param id2label: a dictionary mapping label IDs to label names
+    :return: a list of pre-entities
+    """
+    if logits.ndim == 2:
+        logits = logits[np.newaxis, ...]
+
+    num_windows = logits.shape[0]
+    if num_windows == 1:
+        return [
+            pre_entity
+            for _, _, word_entities in _gather_window_pre_entities(
+                logits[0], words, char_offsets, batch_encoding, id2label, 0, 1
+            )
+            for pre_entity in word_entities
+        ]
+
+    best_by_word: dict[int, tuple[float, list[JSONType]]] = {}
+    for window_idx in range(num_windows):
+        for word_id, margin, word_entities in _gather_window_pre_entities(
+            logits[window_idx],
+            words,
+            char_offsets,
+            batch_encoding,
+            id2label,
+            window_idx,
+            num_windows,
+        ):
+            best = best_by_word.get(word_id)
+            if best is None or margin > best[0]:
+                best_by_word[word_id] = (margin, word_entities)
+
+    return [
+        pre_entity
+        for word_id in sorted(best_by_word)
+        for pre_entity in best_by_word[word_id][1]
+    ]
 
 
 def aggregate_entities(pre_entities: list[JSONType]) -> list[JSONType]:
@@ -681,6 +760,23 @@ def send_infer_request(
     :param model_version: version of the model model to use, defaults to None (latest).
     :return: the predicted logits
     """
+    if len(input_ids) > MAX_BATCH_SIZE:
+        return np.concatenate(
+            [
+                send_infer_request(
+                    input_ids=input_ids[i : i + MAX_BATCH_SIZE],
+                    attention_mask=attention_mask[i : i + MAX_BATCH_SIZE],
+                    bbox=bbox[i : i + MAX_BATCH_SIZE],
+                    pixel_values=pixel_values[i : i + MAX_BATCH_SIZE],
+                    model_name=model_name,
+                    triton_stub=triton_stub,
+                    model_version=model_version,
+                )
+                for i in range(0, len(input_ids), MAX_BATCH_SIZE)
+            ],
+            axis=0,
+        )
+
     request = build_triton_request(
         input_ids=input_ids,
         attention_mask=attention_mask,
