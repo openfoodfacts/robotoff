@@ -1,10 +1,27 @@
+from unittest.mock import MagicMock
+
+import numpy as np
 import pytest
+from openfoodfacts.ocr import OCRResult
+from PIL import Image
+from tokenizers import Tokenizer, models, pre_tokenizers
+from transformers import (
+    LayoutLMv3ImageProcessor,
+    LayoutLMv3Processor,
+    LayoutLMv3TokenizerFast,
+)
 
 from robotoff.prediction.nutrition_extraction import (
+    MAX_BATCH_SIZE,
     aggregate_entities,
+    gather_pre_entities,
     match_nutrient_value,
+    postprocess,
     postprocess_aggregated_entities,
     postprocess_aggregated_entities_single,
+    predict,
+    preprocess,
+    send_infer_request,
 )
 
 
@@ -475,3 +492,335 @@ def test_match_nutrient_value(words_str: str, entity_label: str, expected_output
 )
 def test_postprocess_aggregated_entities_single(aggregated_entity, expected_output):
     assert postprocess_aggregated_entities_single(aggregated_entity) == expected_output
+
+
+def _build_test_processor(words: list[str]) -> LayoutLMv3Processor:
+    vocab = {"<s>": 0, "<pad>": 1, "</s>": 2, "<unk>": 3}
+    for word in words:
+        if word not in vocab:
+            vocab[word] = len(vocab)
+    tok = Tokenizer(models.WordLevel(vocab=vocab, unk_token="<unk>"))
+    tok.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
+    fast_tok = LayoutLMv3TokenizerFast(
+        tokenizer_object=tok,
+        cls_token="<s>",
+        sep_token="</s>",
+        pad_token="<pad>",
+        unk_token="<unk>",
+        bos_token="<s>",
+        eos_token="</s>",
+    )
+    image_processor = LayoutLMv3ImageProcessor(
+        apply_ocr=False, size={"height": 224, "width": 224}
+    )
+    return LayoutLMv3Processor(image_processor=image_processor, tokenizer=fast_tok)
+
+
+def _build_test_ocr_result(words: list[str]) -> OCRResult:
+    ocr_words = []
+    for idx, word in enumerate(words):
+        symbols: list[dict] = [{"text": ch} for ch in word]
+        x0 = (idx % 20) * 10
+        y0 = (idx // 20) * 10
+        ocr_words.append(
+            {
+                "symbols": symbols,
+                "boundingBox": {
+                    "vertices": [
+                        {"x": x0, "y": y0},
+                        {"x": x0 + 8, "y": y0},
+                        {"x": x0 + 8, "y": y0 + 8},
+                        {"x": x0, "y": y0 + 8},
+                    ]
+                },
+            }
+        )
+
+    return OCRResult(
+        {
+            "fullTextAnnotation": {
+                "text": " ".join(words),
+                "pages": [
+                    {
+                        "width": 300,
+                        "height": 300,
+                        "blocks": [
+                            {
+                                "blockType": "TEXT",
+                                "paragraphs": [
+                                    {
+                                        "words": ocr_words,
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        }
+    )
+
+
+def _logits_for_labels(
+    seq_len: int,
+    num_labels: int,
+    token_labels: dict[int, int],
+    default_label: int = 0,
+) -> np.ndarray:
+    logits = np.full((seq_len, num_labels), -10.0, dtype=np.float32)
+    logits[:, default_label] = 5.0
+    for token_idx, label_id in token_labels.items():
+        logits[token_idx, default_label] = -10.0
+        logits[token_idx, label_id] = 10.0
+    return logits
+
+
+class TestMaxLengthWindowing:
+    def test_preprocess_short_input_single_window(self):
+        words = ["Energy", "525", "kcal", "Fat", "10", "g"]
+        processor = _build_test_processor(words)
+        ocr_result = _build_test_ocr_result(words)
+        image = Image.new("RGB", (250, 250))
+
+        result = preprocess(image, ocr_result, processor, max_length=16, stride=4)
+        assert result is not None
+        parsed_words, char_offsets, bboxes, batch_encoding = result
+
+        assert parsed_words == words
+        assert len(char_offsets) == len(words)
+        assert len(bboxes) == len(words)
+        assert batch_encoding.input_ids.shape == (1, len(words) + 2)
+        assert isinstance(batch_encoding.pixel_values, np.ndarray)
+        assert batch_encoding.pixel_values.shape == (1, 3, 224, 224)
+        assert batch_encoding.pixel_values.dtype == np.float32
+
+    def test_preprocess_long_input_creates_overlapping_windows(self):
+        words = [f"tok{i}" for i in range(25)]
+        processor = _build_test_processor(words)
+        ocr_result = _build_test_ocr_result(words)
+        image = Image.new("RGB", (250, 250))
+
+        result = preprocess(image, ocr_result, processor, max_length=12, stride=4)
+        assert result is not None
+        _, _, _, batch_encoding = result
+
+        num_windows = batch_encoding.input_ids.shape[0]
+        assert num_windows > 1
+        assert batch_encoding.input_ids.shape[1] == 12
+        assert batch_encoding.bbox.shape == (num_windows, 12, 4)
+        assert isinstance(batch_encoding.pixel_values, np.ndarray)
+        assert batch_encoding.pixel_values.shape == (num_windows, 3, 224, 224)
+
+        covered_word_ids = {
+            wid
+            for w_idx in range(num_windows)
+            for wid in batch_encoding.word_ids(w_idx)
+            if wid is not None
+        }
+        assert covered_word_ids == set(range(len(words)))
+
+    def test_gather_pre_entities_prefers_window_furthest_from_truncated_edge(self):
+        words = [f"w{i}" for i in range(18)]
+        processor = _build_test_processor(words)
+        ocr_result = _build_test_ocr_result(words)
+        image = Image.new("RGB", (250, 250))
+        id2label = {0: "O", 1: "B-FAT_100G", 2: "B-SUGARS_100G"}
+
+        # max_length=12 -> 10 content tokens/window, stride=4
+        # win 0 covers words 0..9; win 1 covers words 6..15; win 2 covers words 12..17
+        result = preprocess(image, ocr_result, processor, max_length=12, stride=4)
+        assert result is not None
+        parsed_words, char_offsets, _, batch_encoding = result
+        num_windows, seq_len = batch_encoding.input_ids.shape
+        assert num_windows == 3
+
+        # Word 6 & 7 are closer to center/start in win 0 than in win 1's left edge.
+        # Word 8 & 9 are closer to win 1's interior than win 0's right edge.
+        win0_w6 = batch_encoding.word_ids(0).index(6)
+        win1_w6 = batch_encoding.word_ids(1).index(6)
+        win0_w9 = batch_encoding.word_ids(0).index(9)
+        win1_w9 = batch_encoding.word_ids(1).index(9)
+        win2_w17 = batch_encoding.word_ids(2).index(17)
+
+        logits = np.stack(
+            [
+                _logits_for_labels(seq_len, 3, {win0_w6: 1, win0_w9: 2}),
+                _logits_for_labels(seq_len, 3, {win1_w6: 2, win1_w9: 1}),
+                _logits_for_labels(seq_len, 3, {win2_w17: 2}),
+            ],
+            axis=0,
+        )
+
+        pre_entities = gather_pre_entities(
+            logits, parsed_words, char_offsets, batch_encoding, id2label
+        )
+        by_idx = {entry["index"]: entry for entry in pre_entities}
+
+        assert len(pre_entities) == len(words)
+        assert [entry["index"] for entry in pre_entities] == list(range(len(words)))
+        # Word 6 comes from win 0 (FAT_100G), word 9 from win 1 (FAT_100G), word 17 from win 2
+        assert by_idx[6]["entity"] == "FAT_100G"
+        assert by_idx[9]["entity"] == "FAT_100G"
+        assert by_idx[17]["entity"] == "SUGARS_100G"
+
+    def test_postprocess_merges_entities_across_windows_and_2d_compat(self):
+        words = (
+            [f"w{i}" for i in range(15)] + ["525", "kcal"] + [f"t{i}" for i in range(3)]
+        )
+        words[8] = "12"
+        words[9] = "g"
+        processor = _build_test_processor(words)
+        ocr_result = _build_test_ocr_result(words)
+        image = Image.new("RGB", (250, 250))
+        id2label = {0: "O", 1: "B-SUGARS_100G", 2: "B-ENERGY_KCAL_100G"}
+
+        result = preprocess(image, ocr_result, processor, max_length=12, stride=4)
+        assert result is not None
+        parsed_words, char_offsets, _, batch_encoding = result
+        num_windows, seq_len = batch_encoding.input_ids.shape
+        assert num_windows == 3
+
+        # Put SUGARS_100G ("12", "g") at words 8-9 cleanly predicted in win 1,
+        # while win 0 (right edge) misses word 9; put ENERGY_KCAL_100G ("525", "kcal")
+        # past the first window in win 2 (words 15-16).
+        win1_w8 = batch_encoding.word_ids(1).index(8)
+        win1_w9 = batch_encoding.word_ids(1).index(9)
+        win2_w15 = batch_encoding.word_ids(2).index(15)
+        win2_w16 = batch_encoding.word_ids(2).index(16)
+
+        logits = np.stack(
+            [
+                _logits_for_labels(
+                    seq_len, 3, {batch_encoding.word_ids(0).index(8): 1}
+                ),
+                _logits_for_labels(seq_len, 3, {win1_w8: 1, win1_w9: 1}),
+                _logits_for_labels(seq_len, 3, {win2_w15: 2, win2_w16: 2}),
+            ],
+            axis=0,
+        )
+
+        prediction = postprocess(
+            logits, parsed_words, char_offsets, batch_encoding, id2label
+        )
+        assert set(prediction.nutrients.keys()) == {"sugars_100g", "energy-kcal_100g"}
+        assert prediction.nutrients["sugars_100g"].value == "12"
+        assert prediction.nutrients["sugars_100g"].unit == "g"
+        assert prediction.nutrients["energy-kcal_100g"].value == "525"
+        assert prediction.nutrients["energy-kcal_100g"].unit == "kcal"
+
+        # Verify legacy 2D logits input still works for single-window postprocess calls
+        short_words = ["525", "kcal"]
+        short_proc = _build_test_processor(short_words)
+        short_res = preprocess(
+            image,
+            _build_test_ocr_result(short_words),
+            short_proc,
+            max_length=12,
+            stride=4,
+        )
+        assert short_res is not None
+        s_words, s_offsets, _, s_enc = short_res
+        s_logits_2d = _logits_for_labels(s_enc.input_ids.shape[1], 3, {1: 2, 2: 2})
+        legacy_pred = postprocess(s_logits_2d, s_words, s_offsets, s_enc, id2label)
+        assert legacy_pred.nutrients["energy-kcal_100g"].value == "525"
+
+    def test_send_infer_request_respects_max_batch_size(self):
+        num_windows = MAX_BATCH_SIZE + 2
+        seq_len = 8
+        num_labels = 3
+        input_ids = np.ones((num_windows, seq_len), dtype=np.int64)
+        attention_mask = np.ones((num_windows, seq_len), dtype=np.int64)
+        bbox = np.zeros((num_windows, seq_len, 4), dtype=np.int64)
+        pixel_values = np.zeros((num_windows, 3, 224, 224), dtype=np.float32)
+
+        batch_sizes_seen: list[int] = []
+
+        def fake_model_infer(request):
+            batch_size = request.inputs[0].shape[0]
+            batch_sizes_seen.append(batch_size)
+            out = np.arange(
+                batch_size * seq_len * num_labels, dtype=np.float32
+            ).reshape((batch_size, seq_len, num_labels))
+            resp = MagicMock()
+            output_tensor = MagicMock()
+            output_tensor.shape = [batch_size, seq_len, num_labels]
+            resp.outputs = [output_tensor]
+            resp.raw_output_contents = [out.tobytes()]
+            return resp
+
+        stub = MagicMock()
+        stub.ModelInfer.side_effect = fake_model_infer
+
+        logits = send_infer_request(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            bbox=bbox,
+            pixel_values=pixel_values,
+            model_name="nutrition_extractor",
+            triton_stub=stub,
+        )
+
+        assert batch_sizes_seen == [MAX_BATCH_SIZE, 2]
+        assert logits.shape == (num_windows, seq_len, num_labels)
+
+    def test_predict_handles_over_512_tokens_end_to_end(self, mocker):
+        # 560 words -> exceeds MAX_LENGTH (512) and splits into 2 windows with STRIDE=128
+        words = [f"w{i}" for i in range(560)]
+        words[530] = "420"
+        words[531] = "kcal"
+        processor = _build_test_processor(words)
+        ocr_result = _build_test_ocr_result(words)
+        image = Image.new("RGB", (300, 300))
+        id2label = {0: "O", 1: "B-ENERGY_KCAL_100G"}
+
+        mocker.patch(
+            "robotoff.prediction.nutrition_extraction.get_processor",
+            return_value=processor,
+        )
+        mocker.patch(
+            "robotoff.prediction.nutrition_extraction.get_id2label",
+            return_value=id2label,
+        )
+
+        def fake_send_infer_request(
+            input_ids,
+            attention_mask,
+            bbox,
+            pixel_values,
+            model_name,
+            triton_stub,
+            model_version=None,
+        ):
+            num_windows, seq_len = input_ids.shape
+            assert num_windows == 2
+            assert seq_len == 512
+            assert pixel_values.shape == (2, 3, 224, 224)
+
+            win1_w530 = batch_encoding_ref.word_ids(1).index(530)
+            win1_w531 = batch_encoding_ref.word_ids(1).index(531)
+            return np.stack(
+                [
+                    _logits_for_labels(seq_len, 2, {}),
+                    _logits_for_labels(seq_len, 2, {win1_w530: 1, win1_w531: 1}),
+                ],
+                axis=0,
+            )
+
+        res = preprocess(image, ocr_result, processor)
+        assert res is not None
+        batch_encoding_ref = res[3]
+
+        mocker.patch(
+            "robotoff.prediction.nutrition_extraction.get_triton_inference_stub",
+            return_value=MagicMock(),
+        )
+        mocker.patch(
+            "robotoff.prediction.nutrition_extraction.send_infer_request",
+            side_effect=fake_send_infer_request,
+        )
+
+        prediction = predict(image, ocr_result)
+        assert prediction is not None
+        assert "energy-kcal_100g" in prediction.nutrients
+        assert prediction.nutrients["energy-kcal_100g"].value == "420"
+        assert prediction.nutrients["energy-kcal_100g"].unit == "kcal"
