@@ -701,7 +701,7 @@ def test_image_collection(client, peewee_db):
     ],
 )
 def test_logo_search_matches_legacy_brand_annotation(
-    client, peewee_db, monkeypatch, brand, query, expected_tag
+    client, peewee_db, monkeypatch, request, brand, query, expected_tag
 ):
     # Use the checked-in taxonomy and the real annotation writer/resolver.
     brand_taxonomy = taxonomy.get_taxonomy("brand", offline=True)
@@ -709,6 +709,9 @@ def test_logo_search_matches_legacy_brand_annotation(
         taxonomy, "get_taxonomy", lambda *args, **kwargs: brand_taxonomy
     )
     taxonomy.get_taxonomy_mapping.cache_clear()
+    # The mapping is cached for 12h: clear it again after the test so the
+    # patched taxonomy does not leak into later tests.
+    request.addfinalizer(taxonomy.get_taxonomy_mapping.cache_clear)
     with peewee_db:
         expected = LogoAnnotationFactory(annotation_type=None)
         update_logo_annotations(
