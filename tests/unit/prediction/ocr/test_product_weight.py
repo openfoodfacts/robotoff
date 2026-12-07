@@ -180,3 +180,9 @@ def test_is_suspicious_weight(value: float, unit: str, expected: bool):
 )
 def test_find_product_weight(text: str, expected: list[dict]):
     assert find_product_weight(text) == expected
+
+
+def test_find_product_weight_long_digit_run() -> None:
+    # The number pattern used to match a run of digits in many ways, so a long
+    # run without a unit after it took seconds to scan.
+    assert find_product_weight("9" * 1000 + " x") == []
