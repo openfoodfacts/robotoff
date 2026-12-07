@@ -78,7 +78,8 @@ def is_valid_weight(weight_value: str) -> bool:
         logger.debug("Weight value is <= 0")
         return False
 
-    if float(int(weight_value_float)) != weight_value_float:
+    # is_integer() is also False for inf (a value too large to be a float)
+    if not weight_value_float.is_integer():
         logger.info(
             "Weight value is not an integer (%s), returning non valid", weight_value
         )
@@ -99,7 +100,13 @@ def is_extreme_weight(
     :param count: the number of items in the pack, if any
     :return: True if the weight is extreme, False otherwise
     """
-    if count is not None and int(count) > 20:
+    try:
+        too_many_items = count is not None and int(count) > 20
+    except ValueError:
+        # int() refuses a count with more than 4300 digits
+        too_many_items = True
+
+    if too_many_items:
         # More than 20 items in a pack is quite unlikely for
         # a consumer product
         return True

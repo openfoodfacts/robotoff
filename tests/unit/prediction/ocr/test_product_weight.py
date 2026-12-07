@@ -62,10 +62,37 @@ def test_product_weight_with_ending_mention_regex(input_str: str, is_match: bool
         ("-15", False),
         ("12,5", False),
         ("12.5", False),
+        # too large to be converted to an integer
+        ("9" * 400, False),
     ],
 )
 def test_is_valid_weight(value: str, is_valid: bool):
     assert is_valid_weight(value) is is_valid
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "poids net " + "9" * 400 + " g",
+        "9" * 400 + " g net",
+        "2 x " + "9" * 400 + " g",
+        "9" * 400 + "mle",
+    ],
+)
+def test_find_product_weight_huge_value(text: str):
+    assert find_product_weight(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "poids net " + "9" * 400 + " g\nPoids net: 150 g",
+        "Poids net: 150 g\npoids net " + "9" * 400 + " g",
+    ],
+)
+def test_find_product_weight_huge_and_valid_value(text: str):
+    # The value that is too large must not hide the valid one
+    assert [prediction.value for prediction in find_product_weight(text)] == ["150 g"]
 
 
 @pytest.mark.parametrize(
@@ -82,6 +109,9 @@ def test_is_valid_weight(value: str, is_valid: bool):
         (10, "g", None, True),
         (2, "g", None, True),
         (200, "g", 21, True),
+        (200, "g", "10", False),
+        # too many digits for int()
+        pytest.param(200, "g", "9" * 5000, True, id="count-with-5000-digits"),
     ],
 )
 def test_is_extreme_weight(value: float, unit: str, count: int | None, expected: bool):
