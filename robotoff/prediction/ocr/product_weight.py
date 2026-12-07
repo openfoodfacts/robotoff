@@ -245,7 +245,7 @@ PRODUCT_WEIGHT_REGEX: dict[str, OCRRegex] = {
     ),
     "with_ending_mention": OCRRegex(
         re.compile(
-            r"(?<![a-z])([0-9]+[,.]?[0-9]*)\s?(fl oz|dle?|cle?|mge?|mle?|lbs|oz|ge?|kge?|le?)\s(net)(?![a-z])",
+            r"(?<![a-z])([0-9]+(?:[,.][0-9]*)?)\s?(fl oz|dle?|cle?|mge?|mle?|lbs|oz|ge?|kge?|le?)\s(net)(?![a-z])",
             re.I,
         ),
         field=OCRField.full_text_contiguous,
@@ -268,7 +268,8 @@ PRODUCT_WEIGHT_REGEX: dict[str, OCRRegex] = {
     ),
     "no_mention": OCRRegex(
         re.compile(
-            r"(?<![a-z])([0-9]+[,.]?[0-9]*)\s?(dle|cle|mge|mle|ge|kge)(?![a-z])", re.I
+            r"(?<![a-z])([0-9]+(?:[,.][0-9]*)?)\s?(dle|cle|mge|mle|ge|kge)(?![a-z])",
+            re.I,
         ),
         field=OCRField.full_text_contiguous,
         processing_func=functools.partial(
