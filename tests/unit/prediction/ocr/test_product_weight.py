@@ -109,6 +109,9 @@ def test_find_product_weight_huge_and_valid_value(text: str):
         (10, "g", None, True),
         (2, "g", None, True),
         (200, "g", 21, True),
+        (200, "g", "10", False),
+        # too many digits for int()
+        pytest.param(200, "g", "9" * 5000, True, id="count-with-5000-digits"),
     ],
 )
 def test_is_extreme_weight(value: float, unit: str, count: int | None, expected: bool):

@@ -100,7 +100,13 @@ def is_extreme_weight(
     :param count: the number of items in the pack, if any
     :return: True if the weight is extreme, False otherwise
     """
-    if count is not None and int(count) > 20:
+    try:
+        too_many_items = count is not None and int(count) > 20
+    except ValueError:
+        # int() refuses a count with more than 4300 digits
+        too_many_items = True
+
+    if too_many_items:
         # More than 20 items in a pack is quite unlikely for
         # a consumer product
         return True
