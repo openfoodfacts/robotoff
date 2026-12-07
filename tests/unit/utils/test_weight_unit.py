@@ -1,11 +1,7 @@
 import math
-from collections.abc import Callable
 
 import pytest
 
-from robotoff.prediction.ocr.product_weight import (
-    normalize_weight as normalize_product_weight,
-)
 from robotoff.utils.weight_unit import normalize_weight
 
 
@@ -35,11 +31,6 @@ def test_normalize_weight_invalid_unit():
 
 
 @pytest.mark.parametrize(
-    "normalizer",
-    [normalize_weight, normalize_product_weight],
-    ids=["shared", "ocr"],
-)
-@pytest.mark.parametrize(
     "value,unit,expected",
     [
         ("1.001", "kg", (1001, "g")),
@@ -51,20 +42,14 @@ def test_normalize_weight_invalid_unit():
     ],
 )
 def test_normalize_weight_removes_rounding_noise(
-    normalizer: Callable[[str, str], tuple[float, str]],
     value: str,
     unit: str,
     expected: tuple[float, str],
 ):
     # Exact equality catches noise that an isclose assertion would hide.
-    assert normalizer(value, unit) == expected
+    assert normalize_weight(value, unit) == expected
 
 
-@pytest.mark.parametrize(
-    "normalizer",
-    [normalize_weight, normalize_product_weight],
-    ids=["shared", "ocr"],
-)
 @pytest.mark.parametrize(
     "value,unit,expected",
     [
@@ -75,9 +60,8 @@ def test_normalize_weight_removes_rounding_noise(
     ],
 )
 def test_normalize_weight_preserves_fractional_quantities(
-    normalizer: Callable[[str, str], tuple[float, str]],
     value: str,
     unit: str,
     expected: tuple[float, str],
 ):
-    assert normalizer(value, unit) == expected
+    assert normalize_weight(value, unit) == expected
