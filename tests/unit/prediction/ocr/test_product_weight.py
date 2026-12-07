@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from openfoodfacts.ocr import OCRRegex
 
@@ -184,5 +186,8 @@ def test_find_product_weight(text: str, expected: list[dict]):
 
 def test_find_product_weight_long_digit_run() -> None:
     # The number pattern used to match a run of digits in many ways, so a long
-    # run without a unit after it took seconds to scan.
+    # run without a unit after it took about 18 s to scan. It now takes under
+    # 0.1 s, so the limit leaves a wide margin for slow CI machines.
+    start = time.perf_counter()
     assert find_product_weight("9" * 1000 + " x") == []
+    assert time.perf_counter() - start < 2
