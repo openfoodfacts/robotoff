@@ -46,22 +46,16 @@ def generate_category_hierarchy(
 
 
 def download_taxonomies(download_newer: bool = True):
-    """Download all taxonomies.
+    """Download the taxonomies listed in `settings.TAXONOMY_URLS`.
 
     :param download_newer: If True, we check if a new version of the taxonomies is
         available and download it if so. If False, we only download the taxonomies if
         they are not already cached locally.
     """
-    for taxonomy_type in TaxonomyType:
-        if taxonomy_type.name not in settings.TAXONOMY_URLS:
-            logger.warning(
-                "No URL found for taxonomy %s, skipping download.",
-                taxonomy_type.name,
-            )
-            continue
-        logger.info("Downloading taxonomy %s...", taxonomy_type.name)
+    for taxonomy_type in settings.TAXONOMY_URLS:
+        logger.info("Downloading taxonomy %s...", taxonomy_type)
         _get_taxonomy(
-            taxonomy_type.name,
+            taxonomy_type,
             download_newer=download_newer,
             cache_dir=CACHE_DIR,
         )
