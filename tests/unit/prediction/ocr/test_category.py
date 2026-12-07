@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from robotoff.prediction.ocr.category import find_category
@@ -22,3 +24,11 @@ def test_find_category_from_AOC(text: str, value_tags: list[str]):
     insights = find_category(text)
     detected_value_tags = set(i.value_tag for i in insights)
     assert detected_value_tags == set(value_tags)
+
+
+def test_find_category_long_text_without_mention() -> None:
+    # The regexes starting with `.+` used to take about 6 s on this text, as they
+    # tried every start and end position before failing.
+    start = time.perf_counter()
+    assert find_category("sugar " * 2000) == []
+    assert time.perf_counter() - start < 1
