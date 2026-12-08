@@ -114,7 +114,10 @@ def predict(
     # into several overlapping windows (one row per window). Inputs that fit in a
     # single window produce exactly one row, as before.
     num_windows = len(batch_encoding.input_ids)
-    pixel_values = batch_encoding.pixel_values
+    # With `return_overflowing_tokens=True`, the processor returns the pixel values
+    # as a Python list (one image per window): convert it to a numpy array so that
+    # it can be sliced and sent to Triton.
+    pixel_values = np.asarray(batch_encoding.pixel_values)
     window_logits = []
     for window_index in range(num_windows):
         # The processor duplicates the image for each overflowing window, but we

@@ -672,7 +672,11 @@ class TestPostprocessWindows:
 def test_predict_sends_one_request_per_window(monkeypatch):
     encoding = FakeBatchEncoding([[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9]])
     encoding.bbox = np.zeros((2, encoding.seq_len, 4), dtype=np.int64)
-    encoding.pixel_values = np.zeros((2, 3, 224, 224), dtype=np.float32)
+    # The processor returns pixel values as a Python list (one image per window)
+    # when `return_overflowing_tokens=True`, so the test uses a list too.
+    encoding.pixel_values = [
+        np.zeros((3, 224, 224), dtype=np.float32) for _ in range(2)
+    ]
     words = WORDS[:7] + ["250", "kcal", "w9"]
     energy = {7: "B-ENERGY_KCAL_100G", 8: "I-ENERGY_KCAL_100G"}
     window_logits = [make_logits(encoding, 0, {}), make_logits(encoding, 1, energy)]
@@ -685,7 +689,9 @@ def test_predict_sends_one_request_per_window(monkeypatch):
         calls.append(input_ids)
         # Each request must contain exactly one window
         assert input_ids.shape == (1, encoding.seq_len)
-        assert pixel_values.shape[0] == 1
+        # pixel_values must be a numpy array (Triton needs `.shape`) with one image
+        assert isinstance(pixel_values, np.ndarray)
+        assert pixel_values.shape == (1, 3, 224, 224)
         np.testing.assert_array_equal(input_ids[0], encoding.input_ids[window_index])
         return window_logits[window_index][np.newaxis, ...]
 
