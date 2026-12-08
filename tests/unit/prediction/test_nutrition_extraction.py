@@ -1,8 +1,13 @@
+import numpy as np
 import pytest
 
+from robotoff.prediction import nutrition_extraction
 from robotoff.prediction.nutrition_extraction import (
     aggregate_entities,
+    gather_pre_entities,
     match_nutrient_value,
+    merge_window_pre_entities,
+    postprocess,
     postprocess_aggregated_entities,
     postprocess_aggregated_entities_single,
 )
@@ -475,3 +480,236 @@ def test_match_nutrient_value(words_str: str, entity_label: str, expected_output
 )
 def test_postprocess_aggregated_entities_single(aggregated_entity, expected_output):
     assert postprocess_aggregated_entities_single(aggregated_entity) == expected_output
+
+
+# ---------------------------------------------------------------------------
+# Tests for inputs longer than the model maximum sequence length
+# (https://github.com/openfoodfacts/robotoff/issues/1617)
+# ---------------------------------------------------------------------------
+
+ID2LABEL = {0: "O", 1: "B-ENERGY_KCAL_100G", 2: "I-ENERGY_KCAL_100G", 3: "B-SALT_100G"}
+LABEL2ID = {v: k for k, v in ID2LABEL.items()}
+# Token ids used by the fake encoding: 0 = BOS, 2 = EOS, 1 = PAD (the id 3 is
+# reserved for the unknown token by gather_pre_entities)
+BOS, PAD, EOS = 0, 1, 2
+
+
+class FakeBatchEncoding:
+    """Minimal stand-in for the transformers BatchEncoding returned by the
+    LayoutLMv3 processor, so that the windowing logic can be tested without
+    downloading the tokenizer or calling Triton.
+
+    `windows` is a list of windows, each window being the list of word indices
+    covered by the window (one token per word). BOS/EOS special tokens are
+    added around each window, and shorter windows are padded to the length of
+    the longest one, as the real processor does with `padding=True`.
+    """
+
+    def __init__(self, windows: list[list[int]]):
+        seq_len = max(len(w) for w in windows) + 2
+        self._word_ids = []
+        input_ids, attention_mask, special_tokens_mask = [], [], []
+        for window in windows:
+            n_pad = seq_len - (len(window) + 2)
+            self._word_ids.append([None] + list(window) + [None] + [None] * n_pad)
+            input_ids.append([BOS] + [10 + w for w in window] + [EOS] + [PAD] * n_pad)
+            attention_mask.append([1] * (len(window) + 2) + [0] * n_pad)
+            special_tokens_mask.append([1] + [0] * len(window) + [1] + [1] * n_pad)
+        self.input_ids = np.array(input_ids)
+        self.attention_mask = np.array(attention_mask)
+        self.special_tokens_mask = np.array(special_tokens_mask)
+        self.seq_len = seq_len
+
+    def word_ids(self, batch_index: int = 0):
+        return self._word_ids[batch_index]
+
+
+def make_logits(encoding: FakeBatchEncoding, window_index: int, labels: dict):
+    """Build fake logits for one window: every token is predicted as "O" except
+    the words listed in `labels` ({word_index: label}), which get a high logit
+    for the given label."""
+    logits = np.zeros((encoding.seq_len, len(ID2LABEL)), dtype=np.float32)
+    logits[:, LABEL2ID["O"]] = 5.0
+    for token_idx, word_id in enumerate(encoding.word_ids(window_index)):
+        if word_id is not None and word_id in labels:
+            logits[token_idx, :] = 0.0
+            logits[token_idx, LABEL2ID[labels[word_id]]] = 5.0
+    return logits
+
+
+WORDS = [f"w{i}" for i in range(10)]
+CHAR_OFFSETS = [(i * 3, i * 3 + 2) for i in range(10)]
+
+
+class TestGatherPreEntitiesWindows:
+    def test_single_window_unchanged_behavior(self):
+        encoding = FakeBatchEncoding([[0, 1, 2]])
+        logits = make_logits(encoding, 0, {1: "B-SALT_100G"})
+        pre_entities = gather_pre_entities(
+            logits, WORDS, CHAR_OFFSETS, encoding, ID2LABEL
+        )
+        assert [e["index"] for e in pre_entities] == [0, 1, 2]
+        assert [e["entity"] for e in pre_entities] == ["O", "SALT_100G", "O"]
+        assert pre_entities[1]["word"] == "w1"
+        assert pre_entities[1]["char_start"] == 3
+
+    def test_second_window_uses_its_own_word_ids(self):
+        # Window 1 covers words 3..6: its word ids must be used, not window 0's
+        encoding = FakeBatchEncoding([[0, 1, 2, 3, 4], [3, 4, 5, 6]])
+        logits = make_logits(encoding, 1, {6: "B-SALT_100G"})
+        pre_entities = gather_pre_entities(
+            logits, WORDS, CHAR_OFFSETS, encoding, ID2LABEL, window_index=1
+        )
+        assert [e["index"] for e in pre_entities] == [3, 4, 5, 6]
+        assert pre_entities[-1]["entity"] == "SALT_100G"
+        assert pre_entities[-1]["word"] == "w6"
+
+    def test_padding_tokens_are_ignored(self):
+        # The last window is shorter and padded: padding must not create entities
+        encoding = FakeBatchEncoding([[0, 1, 2, 3], [3, 4]])
+        logits = make_logits(encoding, 1, {})
+        pre_entities = gather_pre_entities(
+            logits, WORDS, CHAR_OFFSETS, encoding, ID2LABEL, window_index=1
+        )
+        assert [e["index"] for e in pre_entities] == [3, 4]
+
+    def test_edge_distance(self):
+        # tokens: BOS w0 w1 w2 w3 w4 EOS -> w2 is the most central word
+        encoding = FakeBatchEncoding([[0, 1, 2, 3, 4]])
+        logits = make_logits(encoding, 0, {})
+        pre_entities = gather_pre_entities(
+            logits, WORDS, CHAR_OFFSETS, encoding, ID2LABEL
+        )
+        assert [e["edge_distance"] for e in pre_entities] == [1, 2, 3, 2, 1]
+
+
+class TestMergeWindowPreEntities:
+    def test_single_window_only_removes_internal_field(self):
+        pre_entities = [
+            {"index": 0, "entity": "O", "edge_distance": 1},
+            {"index": 1, "entity": "SALT_100G", "edge_distance": 2},
+        ]
+        assert merge_window_pre_entities([pre_entities]) == [
+            {"index": 0, "entity": "O"},
+            {"index": 1, "entity": "SALT_100G"},
+        ]
+
+    def test_each_word_appears_once_sorted_by_index(self):
+        window_0 = [
+            {"index": i, "entity": "O", "edge_distance": d}
+            for i, d in [(0, 1), (1, 2), (2, 2), (3, 1)]
+        ]
+        window_1 = [
+            {"index": i, "entity": "O", "edge_distance": d}
+            for i, d in [(2, 1), (3, 2), (4, 2), (5, 1)]
+        ]
+        merged = merge_window_pre_entities([window_0, window_1])
+        assert [e["index"] for e in merged] == [0, 1, 2, 3, 4, 5]
+
+    def test_keeps_prediction_from_most_central_window(self):
+        # Word 3 is at the edge of window 0 but central in window 1
+        window_0 = [{"index": 3, "entity": "O", "edge_distance": 1}]
+        window_1 = [{"index": 3, "entity": "SALT_100G", "edge_distance": 3}]
+        merged = merge_window_pre_entities([window_0, window_1])
+        assert merged == [{"index": 3, "entity": "SALT_100G"}]
+        # The order of the windows does not matter
+        merged = merge_window_pre_entities([window_1, window_0])
+        assert merged == [{"index": 3, "entity": "SALT_100G"}]
+
+    def test_tie_keeps_first_window(self):
+        window_0 = [{"index": 3, "entity": "O", "edge_distance": 2}]
+        window_1 = [{"index": 3, "entity": "SALT_100G", "edge_distance": 2}]
+        assert merge_window_pre_entities([window_0, window_1]) == [
+            {"index": 3, "entity": "O"}
+        ]
+
+
+class TestPostprocessWindows:
+    def test_2d_and_single_window_3d_logits_give_same_result(self):
+        # Backward compatibility: a single window can be passed as a 2D array
+        encoding = FakeBatchEncoding([[0, 1, 2]])
+        logits = make_logits(encoding, 0, {1: "B-SALT_100G"})
+        result_2d = postprocess(logits, WORDS, CHAR_OFFSETS, encoding, ID2LABEL)
+        result_3d = postprocess(
+            logits[np.newaxis, ...], WORDS, CHAR_OFFSETS, encoding, ID2LABEL
+        )
+        assert result_2d == result_3d
+
+    def test_entity_after_first_window_is_extracted(self):
+        # Before the fix, only the first window was processed: an entity
+        # located after it (words 7 and 8) was silently dropped.
+        words = WORDS[:7] + ["250", "kcal", "w9"]
+        encoding = FakeBatchEncoding([[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9]])
+        energy = {7: "B-ENERGY_KCAL_100G", 8: "I-ENERGY_KCAL_100G"}
+        logits = np.stack(
+            [make_logits(encoding, 0, {}), make_logits(encoding, 1, energy)]
+        )
+        result = postprocess(logits, words, CHAR_OFFSETS, encoding, ID2LABEL)
+        assert "energy-kcal_100g" in result.nutrients
+        nutrient = result.nutrients["energy-kcal_100g"]
+        assert nutrient.value == "250"
+        assert nutrient.unit == "kcal"
+        # Each word appears only once in the raw entities, in order
+        assert [e["index"] for e in result.entities.raw] == list(range(10))
+        assert all("edge_distance" not in e for e in result.entities.raw)
+
+    def test_entity_split_across_window_boundary(self):
+        # The entity spans words 5 and 6: word 5 is at the end of window 0 and
+        # word 6 is only in window 1. Thanks to the overlap, window 1 contains
+        # the whole entity and the merge must rebuild it in one piece.
+        words = WORDS[:5] + ["250", "kcal"] + WORDS[7:]
+        encoding = FakeBatchEncoding([[0, 1, 2, 3, 4, 5], [3, 4, 5, 6, 7, 8, 9]])
+        energy = {5: "B-ENERGY_KCAL_100G", 6: "I-ENERGY_KCAL_100G"}
+        logits = np.stack(
+            [make_logits(encoding, 0, {}), make_logits(encoding, 1, energy)]
+        )
+        result = postprocess(logits, words, CHAR_OFFSETS, encoding, ID2LABEL)
+        nutrient = result.nutrients["energy-kcal_100g"]
+        assert nutrient.text == "250 kcal"
+        assert (nutrient.start, nutrient.end) == (5, 7)
+
+
+def test_predict_sends_one_request_per_window(monkeypatch):
+    encoding = FakeBatchEncoding([[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9]])
+    encoding.bbox = np.zeros((2, encoding.seq_len, 4), dtype=np.int64)
+    # The processor returns pixel values as a Python list (one image per window)
+    # when `return_overflowing_tokens=True`, so the test uses a list too.
+    encoding.pixel_values = [
+        np.zeros((3, 224, 224), dtype=np.float32) for _ in range(2)
+    ]
+    words = WORDS[:7] + ["250", "kcal", "w9"]
+    energy = {7: "B-ENERGY_KCAL_100G", 8: "I-ENERGY_KCAL_100G"}
+    window_logits = [make_logits(encoding, 0, {}), make_logits(encoding, 1, energy)]
+    calls = []
+
+    def fake_send_infer_request(
+        input_ids, attention_mask, bbox, pixel_values, **kwargs
+    ):
+        window_index = len(calls)
+        calls.append(input_ids)
+        # Each request must contain exactly one window
+        assert input_ids.shape == (1, encoding.seq_len)
+        # pixel_values must be a numpy array (Triton needs `.shape`) with one image
+        assert isinstance(pixel_values, np.ndarray)
+        assert pixel_values.shape == (1, 3, 224, 224)
+        np.testing.assert_array_equal(input_ids[0], encoding.input_ids[window_index])
+        return window_logits[window_index][np.newaxis, ...]
+
+    monkeypatch.setattr(nutrition_extraction, "get_id2label", lambda _: ID2LABEL)
+    monkeypatch.setattr(nutrition_extraction, "get_processor", lambda _: None)
+    monkeypatch.setattr(
+        nutrition_extraction,
+        "preprocess",
+        lambda image, ocr_result, processor: (words, CHAR_OFFSETS, [], encoding),
+    )
+    monkeypatch.setattr(
+        nutrition_extraction, "get_triton_inference_stub", lambda uri: None
+    )
+    monkeypatch.setattr(
+        nutrition_extraction, "send_infer_request", fake_send_infer_request
+    )
+
+    result = nutrition_extraction.predict(image=None, ocr_result=None)
+    assert len(calls) == 2
+    assert result is not None
+    assert result.nutrients["energy-kcal_100g"].value == "250"

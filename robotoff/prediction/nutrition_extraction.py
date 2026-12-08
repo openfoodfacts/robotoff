@@ -32,6 +32,14 @@ MODEL_VERSION = f"{MODEL_NAME}-2.0"
 # The tokenizer assets are stored in the model directory
 MODEL_DIR = settings.TRITON_MODELS_DIR / f"{MODEL_NAME}/2/model.onnx"
 
+# Maximum number of tokens (special tokens included) the LayoutLMv3 model can
+# process in a single forward pass.
+MAX_SEQ_LENGTH = 512
+# Number of tokens shared by two consecutive windows when the input is longer
+# than MAX_SEQ_LENGTH. The overlap makes sure that a nutrition table located at
+# the boundary between two windows is fully visible in at least one of them.
+WINDOW_STRIDE = 128
+
 
 @dataclasses.dataclass
 class NutrientPrediction:
@@ -102,23 +110,42 @@ def predict(
     triton_stub = get_triton_inference_stub(
         triton_uri or settings.TRITON_URI_NUTRITION_EXTRACTOR
     )
-    logits = send_infer_request(
-        input_ids=batch_encoding.input_ids,
-        attention_mask=batch_encoding.attention_mask,
-        bbox=batch_encoding.bbox,
-        pixel_values=batch_encoding.pixel_values,
-        model_name=MODEL_NAME,
-        triton_stub=triton_stub,
-        model_version=model_version,
-    )
+    # If the input is longer than MAX_SEQ_LENGTH tokens, the tokenizer splits it
+    # into several overlapping windows (one row per window). Inputs that fit in a
+    # single window produce exactly one row, as before.
+    num_windows = len(batch_encoding.input_ids)
+    # With `return_overflowing_tokens=True`, the processor returns the pixel values
+    # as a Python list (one image per window): convert it to a numpy array so that
+    # it can be sliced and sent to Triton.
+    pixel_values = np.asarray(batch_encoding.pixel_values)
+    window_logits = []
+    for window_index in range(num_windows):
+        # The processor duplicates the image for each overflowing window, but we
+        # fall back to the first image if it does not.
+        pixel_index = window_index if window_index < len(pixel_values) else 0
+        logits = send_infer_request(
+            input_ids=batch_encoding.input_ids[window_index : window_index + 1],
+            attention_mask=batch_encoding.attention_mask[
+                window_index : window_index + 1
+            ],
+            bbox=batch_encoding.bbox[window_index : window_index + 1],
+            pixel_values=pixel_values[pixel_index : pixel_index + 1],
+            model_name=MODEL_NAME,
+            triton_stub=triton_stub,
+            model_version=model_version,
+        )
+        window_logits.append(logits[0])
     ml_metrics_logger.info(
-        "Inference time for %s: %ss",
+        "Inference time for %s (%d window(s)): %ss",
         MODEL_NAME,
+        num_windows,
         time.monotonic() - start_time,
     )
 
     start_time = time.monotonic()
-    results = postprocess(logits[0], words, char_offsets, batch_encoding, id2label)
+    results = postprocess(
+        np.stack(window_logits), words, char_offsets, batch_encoding, id2label
+    )
     ml_metrics_logger.info(
         "Post-processing time for %s: %ss", MODEL_NAME, time.monotonic() - start_time
     )
@@ -187,12 +214,20 @@ def preprocess(
                         )
                     )
 
+    # Inputs longer than MAX_SEQ_LENGTH tokens are split into overlapping windows
+    # (see https://github.com/openfoodfacts/robotoff/issues/1617) instead of
+    # being truncated, so that the nutrition table is never silently dropped.
+    # `padding=True` is a no-op when there is a single window, and pads the
+    # last (shorter) window otherwise so that all windows can be stacked.
     batch_encoding = processor(
         [image],
         [words],
         boxes=[bboxes],
         truncation=True,
-        padding=False,
+        max_length=MAX_SEQ_LENGTH,
+        stride=WINDOW_STRIDE,
+        return_overflowing_tokens=True,
+        padding=True,
         return_tensors="np",
         return_offsets_mapping=True,
         return_special_tokens_mask=True,
@@ -216,15 +251,29 @@ def postprocess(
     - `entities`: a `NutritionEntities` object containing the raw, aggregated and
         postprocessed entities
 
-    :param logits: the predicted logits
+    :param logits: the predicted logits, either of shape (num_tokens, num_labels)
+        for a single window, or (num_windows, num_tokens, num_labels) when the
+        input was split into several overlapping windows
     :param words: the words corresponding to the input
     :param char_offsets: the character offsets of the words
     :param batch_encoding: the BatchEncoding returned by the tokenizer
     :param id2label: a dictionary mapping label IDs to label names
     :return: a `NutritionExtractionPrediction` object
     """
-    pre_entities = gather_pre_entities(
-        logits, words, char_offsets, batch_encoding, id2label
+    if logits.ndim == 2:
+        logits = logits[np.newaxis, ...]
+    pre_entities = merge_window_pre_entities(
+        [
+            gather_pre_entities(
+                window_logits,
+                words,
+                char_offsets,
+                batch_encoding,
+                id2label,
+                window_index=window_index,
+            )
+            for window_index, window_logits in enumerate(logits)
+        ]
     )
     aggregated_entities = aggregate_entities(pre_entities)
     postprocessed_entities = postprocess_aggregated_entities(aggregated_entities)
@@ -251,6 +300,7 @@ def gather_pre_entities(
     char_offsets: list[tuple[int, int]],
     batch_encoding: BatchEncoding,
     id2label: dict[int, str],
+    window_index: int = 0,
 ) -> list[JSONType]:
     """Gather the pre-entities extracted by the model.
 
@@ -270,9 +320,15 @@ def gather_pre_entities(
     :param char_offsets: the character offsets of the words
     :param batch_encoding: the BatchEncoding returned by the tokenizer
     :param id2label: a dictionary mapping label IDs to label names
-    :return: a list of pre-entities
+    :param window_index: the index of the window (row of the batch encoding)
+        the logits belong to, 0 if the input was not split into several windows
+    :return: a list of pre-entities. Each pre-entity also has an internal
+        `edge_distance` field (the distance in tokens between the word and the
+        closest edge of the window), used by `merge_window_pre_entities`.
     """
-    special_tokens_mask = batch_encoding.special_tokens_mask[0]
+    special_tokens_mask = batch_encoding.special_tokens_mask[window_index]
+    # Number of real (non-padding) tokens in the window
+    num_window_tokens = int(np.sum(batch_encoding.attention_mask[window_index]))
 
     maxes = np.max(logits, axis=-1, keepdims=True)
     shifted_exp = np.exp(logits - maxes)
@@ -281,7 +337,7 @@ def gather_pre_entities(
 
     pre_entities = []
     previous_word_id = None
-    word_ids = batch_encoding.word_ids()
+    word_ids = batch_encoding.word_ids(batch_index=window_index)
 
     for idx in range(len(scores)):
         # idx may be out of bounds if the input_ids are padded
@@ -296,7 +352,7 @@ def gather_pre_entities(
 
         # The token is a subword if it has the same word_id as the previous token
         is_subword = word_id == previous_word_id
-        if int(batch_encoding.input_ids[0, idx]) == 3:  # unknown token
+        if int(batch_encoding.input_ids[window_index, idx]) == 3:  # unknown token
             is_subword = False
 
         if is_subword:
@@ -327,9 +383,48 @@ def gather_pre_entities(
             "index": word_id,
             "char_start": char_offsets[word_id][0],
             "char_end": char_offsets[word_id][1],
+            "edge_distance": min(idx, num_window_tokens - 1 - idx),
         }
         pre_entities.append(pre_entity)
     return pre_entities
+
+
+def merge_window_pre_entities(
+    window_pre_entities: list[list[JSONType]],
+) -> list[JSONType]:
+    """Merge the pre-entities gathered from several overlapping windows.
+
+    When the input is longer than the model maximum sequence length, it is split
+    into overlapping windows, so words located in the overlap get one prediction
+    per window. The model sees less context for tokens close to the edge of a
+    window, so for each word we keep the prediction from the window where the word
+    is the furthest from the edge (ties are resolved in favor of the first
+    window).
+
+    The returned pre-entities are sorted by word index (as expected by
+    `aggregate_entities`), contain each word at most once and don't contain the
+    internal `edge_distance` field anymore.
+
+    :param window_pre_entities: the pre-entities of each window, in window order
+        (see `gather_pre_entities`)
+    :return: the merged list of pre-entities
+    """
+    best_by_word_index: dict[int, JSONType] = {}
+    for pre_entities in window_pre_entities:
+        for pre_entity in pre_entities:
+            word_index = pre_entity["index"]
+            current = best_by_word_index.get(word_index)
+            if current is None or pre_entity.get("edge_distance", 0) > current.get(
+                "edge_distance", 0
+            ):
+                best_by_word_index[word_index] = pre_entity
+
+    merged = []
+    for word_index in sorted(best_by_word_index):
+        pre_entity = dict(best_by_word_index[word_index])
+        pre_entity.pop("edge_distance", None)
+        merged.append(pre_entity)
+    return merged
 
 
 def aggregate_entities(pre_entities: list[JSONType]) -> list[JSONType]:
