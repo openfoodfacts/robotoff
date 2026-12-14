@@ -52,10 +52,10 @@ def download_taxonomies(download_newer: bool = True):
         available and download it if so. If False, we only download the taxonomies if
         they are not already cached locally.
     """
-    for taxonomy_type in settings.TAXONOMY_URLS:
-        logger.info("Downloading taxonomy %s...", taxonomy_type)
+    for taxonomy_name in settings.TAXONOMY_URLS:
+        logger.info("Downloading taxonomy %s...", taxonomy_name)
         _get_taxonomy(
-            taxonomy_type,
+            taxonomy_name,
             download_newer=download_newer,
             cache_dir=CACHE_DIR,
         )
