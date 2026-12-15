@@ -3,6 +3,8 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/actions-lock.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/api-lint.yml':
         - 'actions/checkout@v7.0.1'
         - 'stoplightio/spectral-action@v0.8.13'
