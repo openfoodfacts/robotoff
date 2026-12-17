@@ -18,6 +18,7 @@ import numpy as np
 import orjson
 import peewee
 import requests
+from falcon import media
 from falcon.media.validators import jsonschema
 from openfoodfacts import OCRResult
 from openfoodfacts.barcode import normalize_barcode
@@ -528,11 +529,14 @@ class OCRPredictionPredictorResource:
         ocr_url = req.get_param("ocr_url", required=True)
         server_type = get_server_type_from_req(req)
         barcode = extract_barcode_from_url(ocr_url)
-        prediction_types = get_param_as_list(
-            req,
-            "prediction_types",
-            default=DEFAULT_OCR_PREDICTION_TYPES,
-            transform=transform_to_prediction_type,
+        prediction_types = typing.cast(
+            list[PredictionType],
+            get_param_as_list(
+                req,
+                "prediction_types",
+                default=DEFAULT_OCR_PREDICTION_TYPES,
+                transform=transform_to_prediction_type,
+            ),
         )
         if barcode is None:
             raise falcon.HTTPBadRequest(description=f"invalid OCR URL: {ocr_url}")
@@ -762,10 +766,10 @@ class ImageCropResource:
             )
 
         left, right, top, bottom = (
-            x_min * image.width,
-            x_max * image.width,
-            y_min * image.height,
-            y_max * image.height,
+            int(x_min * image.width),
+            int(x_max * image.width),
+            int(y_min * image.height),
+            int(y_max * image.height),
         )
         cropped_image = image.crop((left, top, right, bottom))
         image_response(cropped_image, resp)
@@ -1436,6 +1440,7 @@ class QuestionsCollectionResource:
             raise falcon.HTTPBadRequest(
                 description=f"invalid '{order_by}' value for `order_by` parameter"
             )
+        order_by = typing.cast(Literal["random", "popularity", "confidence"], order_by)
         get_questions_resource_on_get(req, resp, order_by)
 
 
@@ -1853,7 +1858,7 @@ api = falcon.App(
     ],
 )
 
-json_handler = falcon.media.JSONHandler(dumps=orjson.dumps, loads=orjson.loads)
+json_handler = media.JSONHandler(dumps=orjson.dumps, loads=orjson.loads)
 extra_handlers = {
     "application/json": json_handler,
 }
