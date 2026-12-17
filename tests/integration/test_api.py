@@ -97,6 +97,57 @@ def test_get_insights_filter_by_lc(client, mocker, peewee_db):
     assert len(data["insights"]) == 0
 
 
+def test_get_insights_filter_by_insight_types(client, peewee_db):
+    with peewee_db:
+        ProductInsight.delete().execute()  # remove default sample
+        ProductInsightFactory(
+            barcode="1",
+            type=InsightType.ingredient_detection,
+            data={},
+        )
+        ProductInsightFactory(
+            barcode="2",
+            type=InsightType.nutrient_extraction,
+            data={},
+        )
+        ProductInsightFactory(
+            barcode="3",
+            type=InsightType.ingredient_spellcheck,
+            data={},
+            lc=["de"],
+        )
+
+    result = client.simulate_get("/api/v1/insights")
+    assert result.status_code == 200
+    data = result.json
+    assert data["count"] == 3
+    assert [q["barcode"] for q in data["insights"]] == ["1", "2", "3"]
+
+    result = client.simulate_get("/api/v1/insights?insight_types=category")
+    assert result.status_code == 200
+    data = result.json
+    assert data["count"] == 0
+    assert data["insights"] == []
+
+    # Some clients encode the comma (',' -> %2C) in comma-separated lists, so we check that both versions (url-encoded and not) are accepted
+    for sep in (",", "%2C"):
+        result = client.simulate_get(
+            f"/api/v1/insights?insight_types=nutrient_extraction{sep}ingredient_spellcheck{sep}ingredient_detection"
+        )
+        assert result.status_code == 200
+        data = result.json
+        assert data["count"] == 3
+        assert [q["barcode"] for q in data["insights"]] == ["1", "2", "3"]
+
+        result = client.simulate_get(
+            f"/api/v1/insights?insight_types=nutrient_extraction{sep}ingredient_detection"
+        )
+        assert result.status_code == 200
+        data = result.json
+        assert data["count"] == 2
+        assert [q["barcode"] for q in data["insights"]] == ["1", "2"]
+
+
 def test_random_question(client, mocker):
     product = {
         "images": {
