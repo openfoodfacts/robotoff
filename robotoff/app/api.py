@@ -1,11 +1,9 @@
-import csv
 import dataclasses
 import datetime
 import functools
 import hashlib
 import io
 import re
-import tempfile
 import typing
 import uuid
 from collections import defaultdict
@@ -18,6 +16,7 @@ import numpy as np
 import orjson
 import peewee
 import requests
+from falcon import media
 from falcon.media.validators import jsonschema
 from openfoodfacts import OCRResult
 from openfoodfacts.barcode import normalize_barcode
@@ -72,7 +71,7 @@ from robotoff.prediction.category import predict_category
 from robotoff.prediction.langid import predict_lang
 from robotoff.prediction.object_detection import ObjectDetectionModelRegistry
 from robotoff.products import get_product, get_product_dataset_etag
-from robotoff.taxonomy import is_prefixed_value, match_taxonomized_value
+from robotoff.taxonomy import is_prefixed_value
 from robotoff.types import (
     BatchJobType,
     ImageClassificationModel,
@@ -226,7 +225,6 @@ class InsightCollection:
         keep_types: list[str] | None = get_param_as_list(
             req, "insight_types", required=False
         )
-        print(f"insight_types: {keep_types}")
         barcode: str | None = normalize_req_barcode(req.get_param("barcode"))
         annotated: bool | None = req.get_param_as_bool("annotated")
         annotation: int | None = req.get_param_as_int("annotation")
@@ -528,11 +526,14 @@ class OCRPredictionPredictorResource:
         ocr_url = req.get_param("ocr_url", required=True)
         server_type = get_server_type_from_req(req)
         barcode = extract_barcode_from_url(ocr_url)
-        prediction_types = get_param_as_list(
-            req,
-            "prediction_types",
-            default=DEFAULT_OCR_PREDICTION_TYPES,
-            transform=transform_to_prediction_type,
+        prediction_types = typing.cast(
+            list[PredictionType],
+            get_param_as_list(
+                req,
+                "prediction_types",
+                default=DEFAULT_OCR_PREDICTION_TYPES,
+                transform=transform_to_prediction_type,
+            ),
         )
         if barcode is None:
             raise falcon.HTTPBadRequest(description=f"invalid OCR URL: {ocr_url}")
@@ -762,10 +763,10 @@ class ImageCropResource:
             )
 
         left, right, top, bottom = (
-            x_min * image.width,
-            x_max * image.width,
-            y_min * image.height,
-            y_max * image.height,
+            round(x_min * image.width),
+            round(x_max * image.width),
+            round(y_min * image.height),
+            round(y_max * image.height),
         )
         cropped_image = image.crop((left, top, right, bottom))
         image_response(cropped_image, resp)
@@ -1226,44 +1227,6 @@ class ImageLogoAnnotateResource:
         resp.media = {"annotated": len(annotated_logos)}
 
 
-class ImageLogoUpdateResource:
-    def on_post(self, req: falcon.Request, resp: falcon.Response):
-        """Bulk update logo annotations: change type and value of logos that
-        have specific types and values.
-
-        Because this endpoint mass-update annotations, leave it out of API
-        documentation.
-        """
-        source_value = req.get_param("source_value", required=True)
-        source_type = req.get_param("source_type", required=True)
-        target_value = req.get_param("target_value", required=True)
-        target_type = req.get_param("target_type", required=True)
-
-        auth = parse_auth(req)
-        username = None if auth is None else auth.get_username()
-        completed_at = datetime.datetime.now(datetime.UTC)
-
-        target_value_tag = get_tag(target_value)
-        source_value_tag = get_tag(source_value)
-        taxonomy_value = match_taxonomized_value(target_value_tag, target_type)
-
-        query = LogoAnnotation.update(
-            {
-                LogoAnnotation.annotation_type: target_type,
-                LogoAnnotation.annotation_value: target_value,
-                LogoAnnotation.annotation_value_tag: target_value_tag,
-                LogoAnnotation.taxonomy_value: taxonomy_value,
-                LogoAnnotation.username: username,
-                LogoAnnotation.completed_at: completed_at,
-            }
-        ).where(
-            LogoAnnotation.annotation_type == source_type,
-            LogoAnnotation.annotation_value_tag == source_value_tag,
-        )
-        updated = query.execute()
-        resp.media = {"updated": updated}
-
-
 class ANNResource:
     def on_get(
         self, req: falcon.Request, resp: falcon.Response, logo_id: int | None = None
@@ -1436,6 +1399,7 @@ class QuestionsCollectionResource:
             raise falcon.HTTPBadRequest(
                 description=f"invalid '{order_by}' value for `order_by` parameter"
             )
+        order_by = typing.cast(Literal["random", "popularity", "confidence"], order_by)
         get_questions_resource_on_get(req, resp, order_by)
 
 
@@ -1549,56 +1513,6 @@ class HealthResource:
             "headers": headers,
         }
         resp.status = str(status)
-
-
-class DumpResource:
-    def on_get(self, req: falcon.Request, resp: falcon.Response):
-        keep_types = typing.cast(
-            list[str],
-            get_param_as_list(req, "insight_types", required=False, default=[]),
-        )[:10]
-        barcode = normalize_req_barcode(req.get_param("barcode"))
-        annotated = req.get_param_as_bool("annotated", blank_as_true=False)
-        value_tag = req.get_param("value_tag")
-        count = req.get_param_as_int("count", min_value=0, max_value=10_000)
-        server_type = get_server_type_from_req(req)
-
-        get_insights_ = functools.partial(
-            get_insights,
-            server_type=server_type,
-            barcode=barcode,
-            keep_types=keep_types,
-            annotated=annotated,
-            value_tag=value_tag,
-        )
-        insight_count: int = get_insights_(count=True)  # type: ignore
-        if insight_count > 10_000 and count is None:
-            raise falcon.HTTPBadRequest(
-                description=f"more than 10 000 insights matching criteria (here: {insight_count}), "
-                "use more specific criteria or use count parameter"
-            )
-
-        insights_iter = get_insights_(limit=count, as_dict=True)
-        writer = None
-
-        with tempfile.TemporaryFile("w+", newline="") as temp_f:
-            for insight_dict in insights_iter:
-                serial = orjson.loads(orjson.dumps(insight_dict))
-
-                if writer is None:
-                    writer = csv.DictWriter(temp_f, fieldnames=serial.keys())
-                    writer.writeheader()
-
-                writer.writerow(serial)
-
-            temp_f.seek(0)
-            content = temp_f.read()
-
-        if content:
-            resp.content_type = "text/csv"
-            resp.body = content
-        else:
-            resp.status = falcon.HTTP_204
 
 
 class UserStatisticsResource:
@@ -1831,7 +1745,7 @@ class RobotsTxtResource:
     def on_get(self, req: falcon.Request, resp: falcon.Response):
         # Disallow completely indexation: otherwise web crawlers send millions
         # of requests to Robotoff (420k requests/day by Google alone)
-        resp.body = "User-agent: *\nDisallow: /\n"
+        resp.text = "User-agent: *\nDisallow: /\n"
         resp.content_type = falcon.MEDIA_TEXT
         resp.status = falcon.HTTP_200
 
@@ -1853,7 +1767,7 @@ api = falcon.App(
     ],
 )
 
-json_handler = falcon.media.JSONHandler(dumps=orjson.dumps, loads=orjson.loads)
+json_handler = media.JSONHandler(dumps=orjson.dumps, loads=orjson.loads)
 extra_handlers = {
     "application/json": json_handler,
 }
@@ -1871,7 +1785,6 @@ api.add_route("/api/v1/insights/detail/{insight_id:uuid}", ProductInsightDetail(
 api.add_route("/api/v1/insights", InsightCollection())
 api.add_route("/api/v1/insights/random", RandomInsightResource())
 api.add_route("/api/v1/insights/annotate", AnnotateInsightResource())
-api.add_route("/api/v1/insights/dump", DumpResource())
 api.add_route("/api/v1/predict/nutrition", NutritionPredictorResource())
 api.add_route("/api/v1/predict/ocr_prediction", OCRPredictionPredictorResource())
 # The /predict/category route is disabled temporarily, to check whether it's
@@ -1891,7 +1804,6 @@ api.add_route("/api/v1/images/logos/search", ImageLogoSearchResource())
 api.add_route("/api/v1/images/logos/{logo_id:int}", ImageLogoDetailResource())
 api.add_route("/api/v1/images/logos/{logo_id:int}/reset", ImageLogoResetResource())
 api.add_route("/api/v1/images/logos/annotate", ImageLogoAnnotateResource())
-api.add_route("/api/v1/images/logos/update", ImageLogoUpdateResource())
 api.add_route("/api/v1/ann/search/{logo_id:int}", ANNResource())
 api.add_route("/api/v1/ann/search", ANNResource())
 api.add_route("/api/v1/questions/{barcode}", ProductQuestionsResource())
