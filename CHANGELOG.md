@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.85.16](https://github.com/openfoodfacts/robotoff/compare/v1.85.15...v1.85.16) (2026-12-17)
+
+
+### Bug Fixes
+
+* consider %2C as comma (',')  in get_param_as_list ([#2016](https://github.com/openfoodfacts/robotoff/issues/2016)) ([9982b80](https://github.com/openfoodfacts/robotoff/commit/9982b803d46b59670c132fe612ea31e133477698))
+* fix typing issues in api.py & remove deprecated routes ([#2017](https://github.com/openfoodfacts/robotoff/issues/2017)) ([190d68b](https://github.com/openfoodfacts/robotoff/commit/190d68b4a0054bae18ae221965f05063c00682b0))
+
+
+### Technical
+
+* **deps:** upgrade falcon to v4.4.0 ([#2014](https://github.com/openfoodfacts/robotoff/issues/2014)) ([290a83d](https://github.com/openfoodfacts/robotoff/commit/290a83df670af6f49c5ea205a03f832560b62edf))
+
 ## [1.85.15](https://github.com/openfoodfacts/robotoff/compare/v1.85.14...v1.85.15) (2026-12-15)
 
 
