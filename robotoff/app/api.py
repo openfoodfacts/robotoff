@@ -7,11 +7,11 @@ import io
 import re
 import tempfile
 import typing
-import urllib
 import uuid
 from collections import defaultdict
 from pathlib import Path
 from typing import Literal, cast
+from urllib.parse import urlparse
 
 import falcon
 import numpy as np
@@ -98,6 +98,23 @@ TRANSLATION_STORE = TranslationStore()
 TRANSLATION_STORE.load()
 
 
+def get_param_as_list(req: falcon.Request, *args, **kwargs) -> list[str] | None:
+    """Extract a list of parameters from a comma-separated list, with support for URL-encoded
+    commas (%2C).
+
+    All args and kwargs are passed directly to req.get_param_as_list as it.
+    """
+    params = req.get_param_as_list(*args, **kwargs)
+    if (
+        params is not None
+        and len(params) == 1
+        and isinstance(params[0], str)
+        and "," in params[0]
+    ):
+        return params[0].split(",")
+    return params
+
+
 def get_server_type_from_req(
     req: falcon.Request, default: ServerType = ServerType.off
 ) -> ServerType:
@@ -116,7 +133,7 @@ def get_server_type_from_req(
         return ServerType[server_type_str]
     except KeyError:
         raise falcon.HTTPBadRequest(
-            f"invalid `server_type`: {server_type_str}"
+            description=f"invalid `server_type`: {server_type_str}"
         ) from None
 
 
@@ -125,7 +142,7 @@ COUNTRY_NAME_TO_ENUM = {COUNTRY_CODE_TO_NAME[item]: item for item in Country}
 
 def get_countries_from_req(req: falcon.Request) -> list[Country] | None:
     """Parse `countries` query string from request."""
-    countries_str: list[str] | None = req.get_param_as_list("countries")
+    countries_str: list[str] | None = get_param_as_list(req, "countries")
     if countries_str is None:
         return None
 
@@ -206,20 +223,30 @@ class InsightCollection:
         response: JSONType = {}
         count: int = req.get_param_as_int("count", min_value=1, default=25)
         page: int = req.get_param_as_int("page", min_value=1, default=1)
-        keep_types: list[str] | None = req.get_param_as_list(
-            "insight_types", required=False
+        keep_types: list[str] | None = get_param_as_list(
+            req, "insight_types", required=False
         )
+        print(f"insight_types: {keep_types}")
         barcode: str | None = normalize_req_barcode(req.get_param("barcode"))
         annotated: bool | None = req.get_param_as_bool("annotated")
         annotation: int | None = req.get_param_as_int("annotation")
-        value_tag: str = req.get_param("value_tag")
-        brands = req.get_param_as_list("brands") or None
+        value_tag: str | None = req.get_param("value_tag")
+        brands = get_param_as_list(req, "brands") or None
         predictor = req.get_param("predictor")
         server_type = get_server_type_from_req(req)
         countries: list[Country] | None = get_countries_from_req(req)
         order_by: str | None = req.get_param("order_by")
-        campaigns: list[str] | None = req.get_param_as_list("campaigns") or None
-        lc: list[str] | None = req.get_param_as_list("lc") or None
+
+        if order_by not in ("random", "popularity", "n_votes", "confidence", None):
+            raise falcon.HTTPBadRequest(
+                description=f"invalid value for order_by: {order_by}."
+            )
+        order_by = typing.cast(
+            typing.Literal["random", "popularity", "n_votes", "confidence"] | None,
+            order_by,
+        )
+        campaigns: list[str] | None = get_param_as_list(req, "campaigns") or None
+        lc: list[str] | None = get_param_as_list(req, "lc") or None
 
         if order_by not in ("random", "popularity", None):
             raise falcon.HTTPBadRequest(
@@ -308,10 +335,8 @@ class RandomInsightResource:
 
 
 def parse_auth(req: falcon.Request) -> OFFAuthentication | None:
-    session_cookie = req.get_cookie_values("session")
-
-    if session_cookie:
-        session_cookie = session_cookie[0]
+    session_cookies = req.get_cookie_values("session")
+    session_cookie = session_cookies[0] if session_cookies else None
 
     authorization = req.get_header("Authorization")
 
@@ -322,7 +347,7 @@ def parse_auth(req: falcon.Request) -> OFFAuthentication | None:
             username, password = basic_decode(authorization)
         except BasicAuthDecodeError:
             raise falcon.HTTPUnauthorized(
-                "Invalid authentication, Basic auth expected."
+                description="Invalid authentication, Basic auth expected."
             ) from None
 
     if not session_cookie and not username and not password:
@@ -348,15 +373,17 @@ def parse_valid_token(req: falcon.Request, ref_token_name: str) -> bool:
         scheme, token = auth_header.strip().split()
         if scheme.lower() != "bearer":
             raise falcon.HTTPUnauthorized(
-                "Invalid authentication scheme: 'Bearer Token' expected."
+                description="Invalid authentication scheme: 'Bearer Token' expected."
             )
         is_token_valid = validate_token(token, ref_token_name)
         if not is_token_valid:
-            raise falcon.HTTPUnauthorized("Invalid token.")
+            raise falcon.HTTPUnauthorized(description="Invalid token.")
         else:
             return True
     except ValueError:
-        raise falcon.HTTPUnauthorized("Invalid authentication scheme.") from None
+        raise falcon.HTTPUnauthorized(
+            description="Invalid authentication scheme."
+        ) from None
 
 
 def device_id_from_request(req: falcon.Request) -> str:
@@ -373,8 +400,11 @@ def device_id_from_request(req: falcon.Request) -> str:
 class AnnotateInsightResource:
     def on_post(self, req: falcon.Request, resp: falcon.Response):
         insight_id = req.get_param_as_uuid("insight_id", required=True)
-        annotation = req.get_param_as_int(
-            "annotation", required=True, min_value=-1, max_value=2
+        annotation = typing.cast(
+            Literal[-1, 0, 1, 2],
+            req.get_param_as_int(
+                "annotation", required=True, min_value=-1, max_value=2
+            ),
         )
 
         update = req.get_param_as_bool("update", default=True)
@@ -417,7 +447,7 @@ class AnnotateInsightResource:
         )
 
         annotation_result = save_annotation(
-            insight_id,
+            str(insight_id),
             annotation,
             update=update,
             data=data,
@@ -498,13 +528,14 @@ class OCRPredictionPredictorResource:
         ocr_url = req.get_param("ocr_url", required=True)
         server_type = get_server_type_from_req(req)
         barcode = extract_barcode_from_url(ocr_url)
-        prediction_types = req.get_param_as_list(
+        prediction_types = get_param_as_list(
+            req,
             "prediction_types",
             default=DEFAULT_OCR_PREDICTION_TYPES,
             transform=transform_to_prediction_type,
         )
         if barcode is None:
-            raise falcon.HTTPBadRequest(f"invalid OCR URL: {ocr_url}")
+            raise falcon.HTTPBadRequest(description=f"invalid OCR URL: {ocr_url}")
 
         try:
             predictions = extract_ocr_predictions(
@@ -542,7 +573,7 @@ class CategoryPredictorResource:
 
         if server_type != ServerType.off:
             raise falcon.HTTPBadRequest(
-                f"category predictor is only available for 'off' server type (here: '{server_type.name}')"
+                description=f"category predictor is only available for 'off' server type (here: '{server_type.name}')"
             )
 
         media = req.get_media()
@@ -587,7 +618,7 @@ class IngredientListPredictorResource:
 
         if server_type != ServerType.off:
             raise falcon.HTTPBadRequest(
-                f"ingredient list predictor is only available for 'off' server type (here: '{server_type.name}')"
+                description=f"ingredient list predictor is only available for 'off' server type (here: '{server_type.name}')"
             )
 
         ocr_url = req.get_param("ocr_url", required=True)
@@ -712,9 +743,9 @@ class ImageCropResource:
         y_max = req.get_param_as_float("y_max", required=True)
         x_max = req.get_param_as_float("x_max", required=True)
 
-        parsed_img_url = urllib.parse.urlparse(image_url)
+        parsed_img_url = urlparse(image_url)
         if parsed_img_url.hostname not in settings.CROP_ALLOWED_DOMAINS:
-            raise falcon.HTTPBadRequest("Domain not allowed!")
+            raise falcon.HTTPBadRequest(description="Domain not allowed!")
 
         # Get image from cache, as Hunger Games can requests many crops
         # from the same image
@@ -726,7 +757,9 @@ class ImageCropResource:
         )
 
         if image is None:
-            raise falcon.HTTPBadRequest(f"Could not fetch image: {image_url}")
+            raise falcon.HTTPBadRequest(
+                description=f"Could not fetch image: {image_url}"
+            )
 
         left, right, top, bottom = (
             x_min * image.width,
@@ -805,7 +838,9 @@ class ImagePredictionResource:
 class ImagePredictorResource:
     def on_get(self, req: falcon.Request, resp: falcon.Response):
         image_url = req.get_param("image_url", required=True)
-        models: list[str] = req.get_param_as_list("models", required=True)
+        models: list[str] = typing.cast(
+            list[str], get_param_as_list(req, "models", required=True)
+        )
         threshold: float = req.get_param_as_float("threshold", default=0.5)
         nms_threshold: float | None = req.get_param_as_float(
             "nms_threshold", default=None
@@ -821,8 +856,8 @@ class ImagePredictorResource:
         for model_name in models:
             if model_name not in available_models:
                 raise falcon.HTTPBadRequest(
-                    "invalid_model",
-                    f"unknown model {model_name}, available models: {', '.join(available_models)}",
+                    title="invalid_model",
+                    description=f"unknown model {model_name}, available models: {', '.join(available_models)}",
                 )
 
         output_image = req.get_param_as_bool("output_image")
@@ -833,14 +868,14 @@ class ImagePredictorResource:
         if output_image:
             if len(models) != 1:
                 raise falcon.HTTPBadRequest(
-                    "invalid_request",
-                    "a single model must be specified with the `models` parameter "
+                    title="invalid_request",
+                    description="a single model must be specified with the `models` parameter "
                     "when `output_image` is True",
                 )
             if models[0] not in available_object_detection_models:
                 raise falcon.HTTPBadRequest(
-                    "invalid_request",
-                    f"model {models[0]} does not support image output",
+                    title="invalid_request",
+                    description=f"model {models[0]} does not support image output",
                 )
 
         image_array = typing.cast(
@@ -855,7 +890,9 @@ class ImagePredictorResource:
         )
 
         if image_array is None:
-            raise falcon.HTTPBadRequest(f"Could not fetch image: {image_url}")
+            raise falcon.HTTPBadRequest(
+                description=f"Could not fetch image: {image_url}"
+            )
 
         predictions = {}
 
@@ -908,8 +945,8 @@ def image_response(image: Image.Image, resp: falcon.Response) -> None:
 class ImageLogoResource:
     def on_get(self, req: falcon.Request, resp: falcon.Response):
         """Return details about requested logos."""
-        logo_ids: list[str] = req.get_param_as_list(
-            "logo_ids", transform=int, required=True
+        logo_ids = typing.cast(
+            list[int], get_param_as_list(req, "logo_ids", transform=int, required=True)
         )
 
         if len(logo_ids) > 500:
@@ -1290,13 +1327,15 @@ SERVER_DOMAIN_REGEX = re.compile(
 
 def check_server_domain(server_domain: str):
     if not SERVER_DOMAIN_REGEX.fullmatch(server_domain):
-        raise falcon.HTTPBadRequest(f"invalid `server_domain`: {server_domain}")
+        raise falcon.HTTPBadRequest(
+            description=f"invalid `server_domain`: {server_domain}"
+        )
 
     tld = server_domain.rsplit(".", maxsplit=1)[-1]
     instance_tld = settings._get_tld()
     if tld != instance_tld:
         raise falcon.HTTPBadRequest(
-            f"invalid `server_domain`, expected '{instance_tld}' tld, got '{tld}'"
+            description=f"invalid `server_domain`, expected '{instance_tld}' tld, got '{tld}'"
         )
 
 
@@ -1341,8 +1380,8 @@ class ProductQuestionsResource:
 
         auth: OFFAuthentication | None = parse_auth(req)
 
-        keep_types: list[str] | None = req.get_param_as_list(
-            "insight_types", required=False
+        keep_types: list[str] | None = get_param_as_list(
+            req, "insight_types", required=False
         )
         keep_types = filter_question_insight_types(keep_types)
 
@@ -1366,7 +1405,9 @@ class ProductQuestionsResource:
             questions: list[JSONType] = []
 
             for insight in insights:
-                formatter_cls = QuestionFormatterFactory.get(insight.type)
+                formatter_cls = QuestionFormatterFactory.get(
+                    typing.cast(str, insight.type)
+                )
                 formatter: QuestionFormatter = formatter_cls(TRANSLATION_STORE)
                 question = formatter.format_question(insight, lang)
                 questions.append(question.serialize())
@@ -1407,19 +1448,19 @@ def get_questions_resource_on_get(
     page: int = req.get_param_as_int("page", min_value=1, default=1)
     count: int = req.get_param_as_int("count", min_value=1, default=25)
     lang: str = req.get_param("lang", default="en")
-    keep_types: list[str] | None = req.get_param_as_list(
-        "insight_types", required=False
+    keep_types: list[str] | None = get_param_as_list(
+        req, "insight_types", required=False
     )
     keep_types = filter_question_insight_types(keep_types)
-    value_tag: str = req.get_param("value_tag")
-    brands = req.get_param_as_list("brands") or None
+    value_tag: str | None = req.get_param("value_tag")
+    brands = get_param_as_list(req, "brands") or None
     reserved_barcode: bool | None = req.get_param_as_bool(
         "reserved_barcode", default=False
     )
     server_type = get_server_type_from_req(req)
     countries = get_countries_from_req(req)
     # filter by annotation campaigns
-    campaigns: list[str] | None = req.get_param_as_list("campaigns") or None
+    campaigns: list[str] | None = get_param_as_list(req, "campaigns") or None
     with_image: bool | None = req.get_param_as_bool("with_image", default=None)
 
     if campaigns is None:
@@ -1475,7 +1516,7 @@ def get_questions_resource_on_get(
         questions: list[JSONType] = []
 
         for insight in insights:
-            formatter_cls = QuestionFormatterFactory.get(insight.type)
+            formatter_cls = QuestionFormatterFactory.get(typing.cast(str, insight.type))
 
             if formatter_cls is None:
                 continue
@@ -1512,8 +1553,9 @@ class HealthResource:
 
 class DumpResource:
     def on_get(self, req: falcon.Request, resp: falcon.Response):
-        keep_types: list[str] = req.get_param_as_list(
-            "insight_types", required=False, default=[]
+        keep_types = typing.cast(
+            list[str],
+            get_param_as_list(req, "insight_types", required=False, default=[]),
         )[:10]
         barcode = normalize_req_barcode(req.get_param("barcode"))
         annotated = req.get_param_as_bool("annotated", blank_as_true=False)
@@ -1604,8 +1646,8 @@ class PredictionCollection:
         page: int = req.get_param_as_int("page", min_value=1, default=1)
         count: int = req.get_param_as_int("count", min_value=1, default=25)
         barcode: str | None = normalize_req_barcode(req.get_param("barcode"))
-        value_tag: str = req.get_param("value_tag")
-        keep_types: list[str] | None = req.get_param_as_list("types", required=False)
+        value_tag = req.get_param("value_tag")
+        keep_types: list[str] | None = get_param_as_list(req, "types", required=False)
         server_type = get_server_type_from_req(req)
 
         if keep_types:
@@ -1642,14 +1684,14 @@ class UnansweredQuestionCollection:
         response: JSONType = {}
         page: int = req.get_param_as_int("page", min_value=1, default=1)
         count: int = req.get_param_as_int("count", min_value=1, default=25)
-        insight_type: str = req.get_param("type")
+        insight_type = req.get_param("type")
         countries = get_countries_from_req(req)
         reserved_barcode: bool | None = req.get_param_as_bool(
             "reserved_barcode", default=False
         )
         server_type = get_server_type_from_req(req)
         # filter by annotation campaigns
-        campaigns: list[str] | None = req.get_param_as_list("campaigns") or None
+        campaigns: list[str] | None = get_param_as_list(req, "campaigns") or None
         if campaigns is None:
             # `campaign` is a deprecated field, use campaigns now instead
             campaign: str | None = req.get_param("campaign")
@@ -1727,8 +1769,8 @@ class LogoAnnotationCollection:
         response: JSONType = {}
         barcode: str | None = normalize_req_barcode(req.get_param("barcode"))
         server_type = get_server_type_from_req(req)
-        keep_types: list[str] | None = req.get_param_as_list("types", required=False)
-        value_tag: str = req.get_param("value_tag")
+        keep_types: list[str] | None = get_param_as_list(req, "types", required=False)
+        value_tag = req.get_param("value_tag")
         page: int = req.get_param_as_int("page", min_value=1, default=1)
         count: int = req.get_param_as_int("count", min_value=1, default=25)
 
