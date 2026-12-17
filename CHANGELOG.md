@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.85.17](https://github.com/openfoodfacts/robotoff/compare/v1.85.16...v1.85.17) (2026-12-17)
+
+
+### Bug Fixes
+
+* add typing info to App.middlewares ([55eb324](https://github.com/openfoodfacts/robotoff/commit/55eb3244e971f26241f46770323aae4c39470e2a))
+* decrease threshold below which we don't create ingredient insights ([#2018](https://github.com/openfoodfacts/robotoff/issues/2018)) ([40df68e](https://github.com/openfoodfacts/robotoff/commit/40df68e467e2001a3f58cd50a5f427b84f1fd66a))
+
 ## [1.85.16](https://github.com/openfoodfacts/robotoff/compare/v1.85.15...v1.85.16) (2026-12-17)
 
 
