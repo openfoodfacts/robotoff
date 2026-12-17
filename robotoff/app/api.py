@@ -17,6 +17,7 @@ import orjson
 import peewee
 import requests
 from falcon import media
+from falcon._typing import SyncMiddleware, _ReqT, _RespT
 from falcon.media.validators import jsonschema
 from openfoodfacts import OCRResult
 from openfoodfacts.barcode import normalize_barcode
@@ -1759,12 +1760,15 @@ def custom_handle_uncaught_exception(
 
 
 api = falcon.App(
-    middleware=[
-        falcon.CORSMiddleware(allow_origins="*", allow_credentials="*"),
-        DBConnectionMiddleware(),
-        # Clear cache after the request, to keep RAM usage low
-        CacheClearMiddleware(),
-    ],
+    middleware=typing.cast(
+        list[SyncMiddleware[_ReqT, _RespT]],
+        [
+            falcon.CORSMiddleware(allow_origins="*", allow_credentials="*"),
+            DBConnectionMiddleware(),
+            # Clear cache after the request, to keep RAM usage low
+            CacheClearMiddleware(),
+        ],
+    ),
 )
 
 json_handler = media.JSONHandler(dumps=orjson.dumps, loads=orjson.loads)
