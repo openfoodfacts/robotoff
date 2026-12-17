@@ -1837,8 +1837,8 @@ class IngredientDetectionImporter(InsightImporter):
             # ingredient information for the detected language
             return False
 
-        if prediction.data["fraction_known_ingredients"] < 0.6:
-            # Less than 60% of the ingredients are recognized, so we don't
+        if prediction.data["fraction_known_ingredients"] < 0.2:
+            # Less than 20% of the ingredients are recognized, so we don't
             # create an insight
             return False
 
