@@ -374,3 +374,12 @@ CROP_ALLOWED_DOMAINS = os.environ.get("CROP_ALLOWED_DOMAINS", "").split(",")
 
 # Batch jobs
 GOOGLE_PROJECT_NAME = "robotoff"
+
+
+# LLM
+
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL")
+LLM_PRODUCT_EXTRACTION_MODEL = os.getenv(
+    "LLM_PRODUCT_EXTRACTION_MODEL", "deepseek-v4.1-flash-1017"
+)
