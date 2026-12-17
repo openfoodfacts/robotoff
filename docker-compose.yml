@@ -68,6 +68,9 @@ x-robotoff-base-env:
   GOOGLE_CREDENTIALS: # JSON credentials pasted as environment variable
   BATCH_JOB_KEY: # Secure Batch job import with a token key
   INSIGHT_AUTOMATIC_PROCESSING_WAIT:
+  OPENAI_API_KEY:
+  OPENAI_BASE_URL:
+  LLM_PRODUCT_EXTRACTION_MODEL:
 
 x-robotoff-worker-base:
   &robotoff-worker
