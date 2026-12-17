@@ -358,48 +358,6 @@ paths:
           description: "Bad request - invalid parameters or missing required data"
         "404":
           description: "Insight not found"
-  /insights/dump:
-    get:
-      summary: Generate a CSV dump
-      description: |
-        Generate a CSV dump of insights with specific criteria.
-        If more than 10,000 insights match provided criteria and `count` is not provided, a `HTTP 400` is returned
-      tags:
-      - Insight Management
-      operationId: dumpInsights
-      parameters:
-      - $ref: "#/components/parameters/server_type"
-      - $ref: "#/components/parameters/value_tag"
-      - $ref: "#/components/parameters/insight_types"
-      - $ref: "#/components/parameters/barcode_query_filter"
-      - name: annotated
-        description: The annotation status of the insight. If not provided, both annotated and non-annotated insights are returned
-        in: query
-        schema:
-          type: boolean
-          default: null
-          nullable: true
-      - name: count
-        description: Maximum number of insights to return. If not provided, an HTTP 400 response may be returned if more than 10,000 insights match the criteria
-        in: query
-        schema:
-          type: integer
-          default: null
-          nullable: true
-          minimum: 0
-          maximum: 10000
-      responses:
-        "200":
-          description: The CSV dump
-          content:
-            text/csv:
-              schema:
-                type: string
-        "204":
-          description: HTTP 204 is returned if no insights were found
-        "400":
-          description: HTTP 400 is returned if more than 10,000 insights match the criteria and `count` is not provided
-
   /images/crop:
     get:
       summary: Crop an image
@@ -921,50 +879,6 @@ paths:
                   annotated:
                     type: integer
                     description: Number of logos successfully annotated
-
-  /images/logos/update:
-    post:
-      tags:
-      - Logo Management
-      summary: Bulk update logo annotations
-      operationId: updateLogoAnnotations
-      description: Mass update logo annotations by changing type and value
-      parameters:
-      - name: source_type
-        in: query
-        required: true
-        description: Current logo type to update from
-        schema:
-          type: string
-      - name: source_value
-        in: query
-        required: true
-        description: Current logo value to update from
-        schema:
-          type: string
-      - name: target_type
-        in: query
-        required: true
-        description: New logo type to update to
-        schema:
-          type: string
-      - name: target_value
-        in: query
-        required: true
-        description: New logo value to update to
-        schema:
-          type: string
-      responses:
-        "200":
-          description: Update results
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  updated:
-                    type: integer
-                    description: Number of logos updated
 
   /images/logos/{logo_id}:
     get:
