@@ -87,6 +87,15 @@ AOC_REGEX = {
     ],
 }
 
+# Every regex of a language needs this mention. The regexes starting with `.+`
+# take time quadratic in the text length when they do not match, so they are
+# only run when the mention is in the text.
+AOC_MENTION_REGEX = {
+    "fr:": re.compile(r"appellation", re.I),
+    "es:": re.compile(r"denominacion de origen protegida", re.I),
+    "en:": re.compile(r"aop|dop|pdo", re.I),
+}
+
 
 def find_category(content: OCRResult | str) -> list[Prediction]:
     """This function returns a prediction of the product category.
@@ -101,7 +110,7 @@ def find_category(content: OCRResult | str) -> list[Prediction]:
         for ocr_regex in regex_list:
             text = get_text(content, ocr_regex)
 
-            if not text:
+            if not text or not AOC_MENTION_REGEX[lang].search(text):
                 continue
 
             for match in ocr_regex.regex.finditer(text):
