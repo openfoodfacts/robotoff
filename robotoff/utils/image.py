@@ -81,7 +81,10 @@ def get_image_from_url(
 
     if return_type == "PIL":
         try:
-            return Image.open(BytesIO(content_bytes))
+            pil_image = Image.open(BytesIO(content_bytes))
+            # Pillow can defer errors in the pixel data until the first read.
+            pil_image.load()
+            return pil_image
         except OSError as e:
             error_message = f"Cannot identify image {image_url}"
             if error_raise:
