@@ -72,6 +72,19 @@ class TestGetImageFromURL:
         assert isinstance(output_bytes, bytes)
         assert output_bytes == image_bytes
 
+    def test_truncated_jpeg_header(self, mocker):
+        # A JPEG marker with an incomplete APP0 segment makes Pillow raise OSError.
+        content = bytes.fromhex("ff d8 ff e0 00 10 4a 46 49 46")
+        mocker.patch(
+            "robotoff.utils.image.get_asset_from_url",
+            return_value=mocker.Mock(content=content),
+        )
+        url = "https://example.com/truncated.jpg"
+        assert get_image_from_url(url, error_raise=False) is None
+        with pytest.raises(AssetLoadingException) as exc:
+            get_image_from_url(url, error_raise=True)
+        assert isinstance(exc.value.__cause__, OSError)
+
     def test_no_cache_invalid_image(self, mocker):
         image_bytes = b"notanimage"
         mocker.patch(
