@@ -27,6 +27,17 @@ Brands extracted from the Open Food Facts brand taxonomy. The taxonomy is proces
 
 The processed taxonomy is stored in `OCR_TAXONOMY_BRANDS_PATH` (`brand_from_taxonomy.gz`).
 
+#### Upgrading a Windows installation
+
+If you generated `brand_from_taxonomy.gz` on Windows with an older version of
+Robotoff, it may use a local encoding such as Windows-1252. Reading that file
+as UTF-8 can raise `UnicodeDecodeError` for names such as `café`.
+
+After upgrading, run `python -m robotoff.brands` from the project root in the
+Robotoff environment. This replaces the dictionary with a UTF-8 version using
+the current brand taxonomy and product counts. The command needs network access
+to fetch the counts. Restart workers that have cached the old dictionary.
+
 ### Logo Annotation
 
 Google Cloud Vision logo detection results are matched against a mapping file (`OCR_LOGO_ANNOTATION_BRANDS_DATA_PATH` - `brand_logo_annotation.txt`). The file uses `||` as separator:
