@@ -1817,7 +1817,7 @@ class IngredientDetectionImporter(InsightImporter):
         The prediction should be kept if both of the following conditions apply:
         - the product has no ingredient information
         - the fraction of recognized ingredients by Product Opener parser is greater
-          than 60%
+          than 20%
 
         :param product: the product, or None if we don't have access to MongoDB
         :param prediction: the prediction
