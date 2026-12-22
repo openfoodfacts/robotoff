@@ -17,7 +17,7 @@ import orjson
 import peewee
 import requests
 from falcon import media
-from falcon._typing import SyncMiddleware, _ReqT, _RespT
+from falcon._typing import SyncMiddleware
 from falcon.media.validators import jsonschema
 from openfoodfacts import OCRResult
 from openfoodfacts.barcode import normalize_barcode
@@ -1761,7 +1761,7 @@ def custom_handle_uncaught_exception(
 
 api = falcon.App(
     middleware=typing.cast(
-        list[SyncMiddleware[_ReqT, _RespT]],
+        list[SyncMiddleware[falcon.Request, falcon.Response]],
         [
             falcon.CORSMiddleware(allow_origins="*", allow_credentials="*"),
             DBConnectionMiddleware(),
