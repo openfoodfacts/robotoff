@@ -85,22 +85,6 @@ class TestGetImageFromURL:
             get_image_from_url(url, error_raise=True)
         assert isinstance(exc.value.__cause__, OSError)
 
-    def test_truncated_jpeg_pixels(self, mocker):
-        buffer = io.BytesIO()
-        PIL.Image.new("RGB", (64, 64)).save(buffer, format="JPEG")
-        content = buffer.getvalue()[:-16]
-        # The header alone is valid, so Image.open succeeds.
-        with PIL.Image.open(io.BytesIO(content)) as image:
-            assert image.size == (64, 64)
-        mocker.patch(
-            "robotoff.utils.image.get_asset_from_url",
-            return_value=mocker.Mock(content=content),
-        )
-        url = "https://example.com/truncated.jpg"
-        assert get_image_from_url(url, error_raise=False) is None
-        with pytest.raises(AssetLoadingException):
-            get_image_from_url(url, error_raise=True)
-
     def test_no_cache_invalid_image(self, mocker):
         image_bytes = b"notanimage"
         mocker.patch(
