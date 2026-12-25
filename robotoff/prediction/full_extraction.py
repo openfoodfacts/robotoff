@@ -1,11 +1,12 @@
 import enum
+import json
 import os
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, BinaryContent, NativeOutput, PromptedOutput
 from pydantic_ai.capabilities import Thinking
 from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic_ai.settings import ThinkingLevel
 
@@ -46,9 +47,12 @@ class FoodProductInfoExtractionResponseModel(BaseProductInfoExtraction):
     pass
 
 
-def get_model_provider():
+def get_model_provider(name: str = "scaleway"):
     """Get the model provider based on the OPENAI_BASE_URL envvar.
 
+    Args:
+        name: name of the LLM provider, in case the provider is not
+        Open Router. Defaults to 'scaleway'.
     Returns:
         The model provider instance.
 
@@ -61,7 +65,9 @@ def get_model_provider():
 
     if base_url.startswith("https://openrouter.ai"):
         return OpenRouterProvider(api_key=settings.OPENAI_API_KEY)
-    return OpenAIProvider()
+    return OpenAICompatibleProvider(
+        name=name, base_url=base_url, api_key=settings.OPENAI_API_KEY
+    )
 
 
 class OutputMode(enum.StrEnum):
@@ -91,9 +97,18 @@ def extract(
         if output_mode in (OutputMode.native, OutputMode.native_prompted)
         else PromptedOutput(base_output_type)
     )
+    system_prompt = (
+        (
+            "The response must be formatted as JSON, and follow this JSON schema:\n"
+            f"{json.dumps(base_output_type.model_json_schema())}"
+        )
+        if output_mode is OutputMode.native_prompted
+        else ()
+    )
     agent = Agent(
         chat_model,
         output_type=output_type,
+        system_prompt=system_prompt,
         capabilities=[Thinking(effort=thinking_level)],
     )
     return agent.run_sync(user_prompt=build_instructions(image, image_media_type))
