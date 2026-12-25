@@ -383,3 +383,18 @@ OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL")
 LLM_PRODUCT_EXTRACTION_MODEL = os.getenv(
     "LLM_PRODUCT_EXTRACTION_MODEL", "deepseek-v4.1-flash-1214"
 )
+
+
+# Scaleway Generative API batch processing (S3-compatible object storage)
+SCALEWAY_ACCESS_KEY = os.getenv("SCALEWAY_ACCESS_KEY", "")
+SCALEWAY_SECRET_KEY = os.getenv("SCALEWAY_SECRET_KEY", "")
+SCALEWAY_REGION = os.getenv("SCALEWAY_REGION", "fr-par")
+SCALEWAY_S3_ENDPOINT = f"s3.{SCALEWAY_REGION}.scw.cloud"
+SCALEWAY_BATCH_BUCKET = os.getenv("SCALEWAY_BATCH_BUCKET", "")
+SCALEWAY_BATCH_BUCKET_PREFIX = os.getenv(
+    "SCALEWAY_BATCH_BUCKET_PREFIX", "batch/full_extraction"
+)
+SCALEWAY_BATCH_COMPLETION_WINDOW = os.getenv("SCALEWAY_BATCH_COMPLETION_WINDOW", "24h")
+SCALEWAY_BATCH_API_BASE_URL = os.getenv(
+    "SCALEWAY_BATCH_API_BASE_URL", "https://api.scaleway.ai/v1"
+)

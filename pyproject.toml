@@ -81,6 +81,7 @@ dependencies = [
   "albumentations==2.0.8",
   "sentry-sdk[falcon]>=2.44.0,<3.0",
   "pydantic-ai-slim[openai]>=2.81.0",
+  "minio>=7.2,<8",
 ]
 
 [tool.coverage.run]

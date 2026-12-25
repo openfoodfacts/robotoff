@@ -1264,6 +1264,65 @@ def import_batch_job_predictions(batch_dir: str) -> None:
 
 
 @app.command()
+def launch_full_extraction_batch_job(
+    server_type: ServerType = typer.Option(
+        ServerType.off, help="Server type of the images"
+    ),
+    model: str | None = typer.Option(
+        None,
+        help="LLM model to use for extraction, defaults to "
+        "LLM_PRODUCT_EXTRACTION_MODEL",
+    ),
+    limit: int | None = typer.Option(
+        None, help="Maximum number of images to submit, defaults to None (all)"
+    ),
+) -> None:
+    """Launch a full extraction batch job on all images without a
+    `BatchJobItem` in DB."""
+    from peewee import JOIN
+
+    from robotoff import settings
+    from robotoff.models import BatchJobItem, ImageModel, db
+    from robotoff.prediction.full_extraction_batch import create_full_extraction_batch
+    from robotoff.utils import get_logger
+
+    logger = get_logger()
+
+    with db:
+        query = (
+            ImageModel.select(ImageModel)
+            .join(
+                BatchJobItem,
+                JOIN.LEFT_OUTER,
+                on=(BatchJobItem.image_id == ImageModel.id),
+            )
+            .where(
+                (ImageModel.server_type == server_type.name)
+                & BatchJobItem.image_id.is_null()
+                & (ImageModel.deleted == False),  # noqa: E712
+            )
+        )
+        if limit is not None:
+            query = query.limit(limit)
+        images = list(query)
+
+    if not images:
+        logger.info("No images to submit, aborting.")
+        return
+
+    if typer.confirm(f"{len(images)} images are going to be submitted, confirm?"):
+        batch_job = create_full_extraction_batch(
+            images, model=model or settings.LLM_PRODUCT_EXTRACTION_MODEL
+        )
+        logger.info(
+            "Created batch job %s (%s) for %d images",
+            batch_job.id,
+            batch_job.scaleway_batch_id,
+            len(images),
+        )
+
+
+@app.command()
 def launch_normalize_barcode_job(
     batch_size: int = 100_000,
     launch_prediction: bool = True,

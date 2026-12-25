@@ -71,6 +71,9 @@ x-robotoff-base-env:
   OPENAI_API_KEY:
   OPENAI_BASE_URL:
   LLM_PRODUCT_EXTRACTION_MODEL:
+  SCALEWAY_ACCESS_KEY:
+  SCALEWAY_SECRET_KEY:
+  SCALEWAY_BATCH_BUCKET:
 
 x-robotoff-worker-base:
   &robotoff-worker

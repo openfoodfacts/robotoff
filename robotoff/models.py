@@ -438,6 +438,43 @@ class LogoConfidenceThreshold(BaseModel):
     threshold = peewee.FloatField(null=False)
 
 
+class BatchJob(BaseModel):
+    """Table to store batch processing jobs submitted to the Scaleway
+    Generative API batch endpoint."""
+
+    created_at = peewee.DateTimeField(default=datetime.datetime.utcnow)
+    updated_at = peewee.DateTimeField(default=datetime.datetime.utcnow)
+    # One of the values of `BatchJobStatus` in
+    # robotoff/prediction/full_extraction_batch.py.
+    status = peewee.CharField(max_length=30, index=True)
+    model_name = peewee.CharField(max_length=100)
+    # One of the values of `BatchJobType` in
+    # robotoff/prediction/full_extraction_batch.py.
+    type = peewee.CharField(max_length=100, index=True)
+    # Batch id returned by the Scaleway Generative API.
+    scaleway_batch_id = peewee.CharField(max_length=255, null=True, index=True)
+    input_file_url = peewee.TextField(null=True)
+    output_file_url = peewee.TextField(null=True)
+
+
+class BatchJobItem(BaseModel):
+    """Table to store each request of a `BatchJob`."""
+
+    batch_job = peewee.ForeignKeyField(
+        BatchJob, null=False, backref="items", on_delete="CASCADE"
+    )
+    image = peewee.ForeignKeyField(
+        ImageModel, null=False, backref="batch_items", on_delete="CASCADE"
+    )
+    custom_id = peewee.CharField(max_length=255, null=False)
+    # One of the values of `BatchJobStatus` in
+    # robotoff/prediction/full_extraction_batch.py.
+    status = peewee.CharField(max_length=30, null=False)
+    # The result of the extraction for this item, once collected.
+    result = BinaryJSONField(null=True)
+    created_at = peewee.DateTimeField(default=datetime.datetime.utcnow)
+
+
 MODELS = [
     Prediction,
     ProductInsight,
@@ -448,4 +485,6 @@ MODELS = [
     ImageEmbedding,
     LogoConfidenceThreshold,
     AnnotationVote,
+    BatchJob,
+    BatchJobItem,
 ]
