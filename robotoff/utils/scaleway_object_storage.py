@@ -5,8 +5,11 @@ Credentials are read from `settings.SCALEWAY_ACCESS_KEY` and
 `settings.SCALEWAY_REGION`.
 """
 
+import io
+from collections.abc import Iterable
 from pathlib import Path
 
+import orjson
 from minio import Minio
 
 from robotoff import settings
@@ -53,3 +56,36 @@ def upload_file_to_scaleway(local_path: str | Path, object_name: str) -> str:
     print(f"bucket: {bucket}, object_name: {object_name}")
     client.fput_object(bucket, object_name, str(local_path))
     return f"https://{bucket}.s3.{settings.SCALEWAY_REGION}.scw.cloud/{object_name}"
+
+
+def download_file_from_scaleway(object_name: str) -> io.BytesIO:
+    """Download an object from the Scaleway batch bucket.
+
+    :param object_name: name of the object in the bucket
+    :return: the object content as a `BytesIO`
+    """
+    bucket = settings.SCALEWAY_BATCH_BUCKET
+    if not bucket:
+        raise ValueError("SCALEWAY_BATCH_BUCKET envvar is required")
+
+    client = get_minio_client()
+    response = client.get_object(bucket, object_name)
+    try:
+        return io.BytesIO(response.read())
+    finally:
+        response.close()
+
+
+def jsonl_iter_from_scaleway(object_name: str) -> Iterable[str]:
+    bucket = settings.SCALEWAY_BATCH_BUCKET
+    if not bucket:
+        raise ValueError("SCALEWAY_BATCH_BUCKET envvar is required")
+
+    client = get_minio_client()
+    response = client.get_object(bucket, object_name)
+
+    try:
+        for line in response:
+            yield orjson.loads(line)
+    finally:
+        response.close()

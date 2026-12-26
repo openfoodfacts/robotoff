@@ -1,3 +1,4 @@
+import io
 import json
 from contextlib import nullcontext
 
@@ -8,9 +9,12 @@ from robotoff.prediction.full_extraction_batch import (
     DEFAULT_INSTRUCTIONS,
     BatchJobStatus,
     BatchJobType,
+    _build_output_object_name,
+    _collect_results,
+    _map_remote_status,
     build_ingredient_extraction_request,
     create_full_extraction_batch,
-    write_jsonl,
+    update_batch_job_statuses,
 )
 
 
@@ -24,9 +28,14 @@ class FakeImage:
 
 
 class TestBuildIngredientExtractionRequest:
+    image_url = (
+        "https://images.openfoodfacts.org/images/products/884/744/567/1080/1.jpg"
+    )
+
     def test_request_structure(self):
-        image = FakeImage(42)
-        request = build_ingredient_extraction_request(image, "test-model", "custom-42")
+        request = build_ingredient_extraction_request(
+            self.image_url, "test-model", "custom-42"
+        )
 
         assert request["custom_id"] == "custom-42"
         assert request["method"] == "POST"
@@ -48,30 +57,15 @@ class TestBuildIngredientExtractionRequest:
         assert user["content"][0] == {"type": "text", "text": DEFAULT_INSTRUCTIONS}
         assert user["content"][1] == {
             "type": "image_url",
-            "image_url": {"url": "https://images.example/products/42/1.jpg"},
+            "image_url": {"url": self.image_url},
         }
 
     def test_custom_id_is_unique_per_request(self):
-        first = build_ingredient_extraction_request(FakeImage(1), "m", "1")
-        second = build_ingredient_extraction_request(FakeImage(2), "m", "2")
+        first = build_ingredient_extraction_request(self.image_url, "m", "1")
+        second = build_ingredient_extraction_request(self.image_url, "m", "2")
         assert first["custom_id"] != second["custom_id"]
         assert first["url"] == second["url"]
         assert first["method"] == "POST"
-
-
-class TestWriteJsonl:
-    def test_one_json_per_line(self, tmp_path):
-        requests = [
-            {"custom_id": "1", "method": "POST"},
-            {"custom_id": "2", "method": "POST"},
-        ]
-        path = tmp_path / "input.jsonl"
-        write_jsonl(requests, path)
-
-        lines = path.read_text().strip().split("\n")
-        assert len(lines) == 2
-        assert json.loads(lines[0]) == requests[0]
-        assert json.loads(lines[1]) == requests[1]
 
 
 class TestCreateFullExtractionBatch:
@@ -86,7 +80,7 @@ class TestCreateFullExtractionBatch:
             "robotoff.prediction.full_extraction_batch.batch_insert"
         )
         input_file_url = (
-            "https://bucket.s3.fr-par.scw.cloud/batch/full_extraction/input.jsonl"
+            "https://bucket.s3.fr-par.scw.cloud/full_extraction/input.jsonl"
         )
         mocker.patch(
             "robotoff.prediction.full_extraction_batch.upload_file_to_scaleway",
@@ -245,3 +239,387 @@ class TestCreateFullExtractionBatch:
         assert fake_batch_job.status == BatchJobStatus.failed.value
         fake_batch_job.save.assert_called_once()
         fake_client.batches.create.assert_not_called()
+
+
+INPUT_FILE_URL = "https://bucket.s3.fr-par.scw.cloud/full_extraction/abc123.jsonl"
+
+
+class TestBuildOutputObjectName:
+    def test_stem_is_replaced(self):
+        assert (
+            _build_output_object_name(INPUT_FILE_URL)
+            == "full_extraction/abc123_output.jsonl"
+        )
+
+    def test_malformed_url_raises(self):
+        with pytest.raises(ValueError, match="malformed"):
+            _build_output_object_name("not-a-url")
+        with pytest.raises(ValueError, match="malformed"):
+            _build_output_object_name("https://bucket.s3.fr-par.scw.cloud/input.txt")
+
+
+class TestMapRemoteStatus:
+    @pytest.mark.parametrize(
+        ("remote", "expected"),
+        [
+            ("validating", BatchJobStatus.validating),
+            ("in_progress", BatchJobStatus.in_progress),
+            ("finalizing", BatchJobStatus.in_progress),
+            ("completed", BatchJobStatus.completed),
+            ("failed", BatchJobStatus.failed),
+            ("cancelling", BatchJobStatus.cancelling),
+            ("cancelled", BatchJobStatus.cancelled),
+            ("expired", BatchJobStatus.expired),
+        ],
+    )
+    def test_known_statuses(self, remote, expected):
+        assert _map_remote_status(remote) is expected
+
+    def test_unknown_status_raises(self):
+        with pytest.raises(ValueError, match="unknown remote batch status"):
+            _map_remote_status("does_not_exist")
+
+
+def _make_fake_job(mocker, **kwargs):
+    job = mocker.Mock()
+    job.id = 1
+    job.status = BatchJobStatus.in_progress.value
+    job.scaleway_batch_id = "scw-1"
+    job.input_file_url = INPUT_FILE_URL
+    for key, value in kwargs.items():
+        setattr(job, key, value)
+    return job
+
+
+def _make_fake_item(mocker, custom_id="1", status=None):
+    item = mocker.Mock()
+    item.custom_id = custom_id
+    item.status = status or BatchJobStatus.pending.value
+    item.result = None
+    return item
+
+
+def _mock_status_poll(mocker, jobs, items):
+    """Mock the poll query, the item query, db atomic and the OpenAI client."""
+    job_query = mocker.Mock()
+    job_query.where.return_value.iterator.return_value = iter(jobs)
+    mocker.patch(
+        "robotoff.prediction.full_extraction_batch.BatchJob.select",
+        return_value=job_query,
+    )
+    item_query = mocker.Mock()
+    item_query.where.return_value.iterator.return_value = iter(items)
+    mocker.patch(
+        "robotoff.prediction.full_extraction_batch.BatchJobItem.select",
+        return_value=item_query,
+    )
+    fake_client = mocker.Mock()
+    fake_batch = mocker.Mock()
+    fake_client.batches.retrieve.return_value = fake_batch
+    mocker.patch(
+        "robotoff.prediction.full_extraction_batch.OpenAI",
+        return_value=fake_client,
+    )
+    mocker.patch(
+        "robotoff.prediction.full_extraction_batch.models.db.atomic",
+        return_value=nullcontext(),
+    )
+    return fake_client, fake_batch
+
+
+class TestUpdateBatchJobStatuses:
+    def test_skips_job_without_scaleway_batch_id(self, mocker):
+        job = _make_fake_job(mocker, scaleway_batch_id=None)
+        _, fake_batch = _mock_status_poll(mocker, [job], [])
+        fake_batch.status = "completed"
+
+        assert update_batch_job_statuses() == 0
+        job.save.assert_not_called()
+
+    def test_remote_completed_collects_results(self, mocker):
+        job = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
+        item1 = _make_fake_item(mocker, "1")
+        item2 = _make_fake_item(mocker, "2")
+        _, fake_batch = _mock_status_poll(mocker, [job], [item1, item2])
+        fake_batch.status = "completed"
+
+        payload = {
+            "ingredients": [
+                {
+                    "language": "en",
+                    "ingredients": "water, sugar",
+                    "not_fully_readable": False,
+                }
+            ],
+            "comment": None,
+        }
+        output_lines = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "custom_id": "1",
+                        "response": {
+                            "status_code": 200,
+                            "body": {
+                                "choices": [
+                                    {"message": {"content": json.dumps(payload)}}
+                                ]
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "custom_id": "2",
+                        "response": {"status_code": 500, "body": None},
+                    }
+                ),
+            ]
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=__import__("io").BytesIO(output_lines.encode()),
+        )
+
+        assert update_batch_job_statuses() == 1
+
+        assert job.status == BatchJobStatus.completed.value
+        job.save.assert_called()
+        assert item1.status == BatchJobStatus.completed.value
+        assert item1.result["ingredients"][0]["language"] == "en"
+        assert item2.status == BatchJobStatus.failed.value
+        assert item2.result is None
+
+    def test_remote_failed_marks_items_failed(self, mocker):
+        job = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
+        item1 = _make_fake_item(mocker, "1")
+        _, fake_batch = _mock_status_poll(mocker, [job], [item1])
+        fake_batch.status = "failed"
+
+        assert update_batch_job_statuses() == 1
+
+        assert job.status == BatchJobStatus.failed.value
+        job.save.assert_called()
+        assert item1.status == BatchJobStatus.failed.value
+        assert item1.result is None
+
+    def test_remote_status_equal_current_is_noop(self, mocker):
+        job = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
+        _, fake_batch = _mock_status_poll(mocker, [job], [])
+        fake_batch.status = "in_progress"
+
+        assert update_batch_job_statuses() == 0
+        job.save.assert_not_called()
+
+    def test_remote_finalizing_maps_to_in_progress(self, mocker):
+        job = _make_fake_job(mocker, status=BatchJobStatus.validating.value)
+        _, fake_batch = _mock_status_poll(mocker, [job], [])
+        fake_batch.status = "finalizing"
+
+        assert update_batch_job_statuses() == 1
+        assert job.status == BatchJobStatus.in_progress.value
+        job.save.assert_called()
+
+    def test_job_exception_does_not_abort_other_jobs(self, mocker):
+        job1 = _make_fake_job(mocker, status=BatchJobStatus.pending.value)
+        job2 = _make_fake_job(mocker, status=BatchJobStatus.pending.value)
+        _, fake_batch = _mock_status_poll(mocker, [job1, job2], [])
+        fake_batch.status = "completed"
+        fake_client = mocker.patch("robotoff.prediction.full_extraction_batch.OpenAI")
+        fake_client.return_value.batches.retrieve.side_effect = [
+            RuntimeError("boom"),
+            mocker.Mock(status="completed"),
+        ]
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=__import__("io").BytesIO(b""),
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.models.db.atomic",
+            return_value=nullcontext(),
+        )
+
+        assert update_batch_job_statuses() == 1
+        assert job1.save.call_count == 0
+        assert job2.save.call_count == 1
+
+    def test_returns_count_of_transitions(self, mocker):
+        job1 = _make_fake_job(mocker, status=BatchJobStatus.pending.value)
+        job2 = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
+        _, fake_batch = _mock_status_poll(mocker, [job1, job2], [])
+        fake_batch.status = "completed"
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=__import__("io").BytesIO(b""),
+        )
+
+        assert update_batch_job_statuses() == 2
+
+
+class TestCollectResults:
+    def _mock_pending_items(self, mocker, items):
+        item_query = mocker.Mock()
+        item_query.where.return_value.iterator.return_value = iter(list(items))
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.BatchJobItem.select",
+            return_value=item_query,
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.models.db.atomic",
+            return_value=nullcontext(),
+        )
+
+    def _make_job(self, mocker):
+        return _make_fake_job(mocker, status=BatchJobStatus.completed.value)
+
+    @staticmethod
+    def _success_line(custom_id, body):
+        return json.dumps(
+            {
+                "custom_id": custom_id,
+                "response": {
+                    "status_code": 200,
+                    "body": {"choices": [{"message": {"content": json.dumps(body)}}]},
+                },
+            }
+        )
+
+    def test_valid_body_string_stores_dump(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, "1")
+        self._mock_pending_items(mocker, [item])
+        payload = {
+            "ingredients": [
+                {
+                    "language": "en",
+                    "ingredients": "water",
+                    "not_fully_readable": False,
+                }
+            ],
+            "comment": None,
+        }
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(self._success_line("1", payload).encode()),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.completed.value
+        assert item.result == {"ingredients": payload["ingredients"], "comment": None}
+
+    def test_valid_body_dict_is_handled(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, "1")
+        self._mock_pending_items(mocker, [item])
+        payload = {
+            "ingredients": [
+                {
+                    "language": "en",
+                    "ingredients": "water",
+                    "not_fully_readable": False,
+                }
+            ],
+            "comment": None,
+        }
+        line = json.dumps(
+            {
+                "custom_id": "1",
+                "response": {
+                    "status_code": 200,
+                    "body": {"choices": [{"message": {"content": payload}}]},
+                },
+            }
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(line.encode()),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.completed.value
+        assert item.result == {"ingredients": payload["ingredients"], "comment": None}
+
+    def test_error_line_marks_item_failed(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, "1")
+        self._mock_pending_items(mocker, [item])
+        line = json.dumps({"custom_id": "1", "error": {"message": "boom"}})
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(line.encode()),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.failed.value
+        assert item.result is None
+
+    def test_missing_line_marks_item_failed(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, "1")
+        self._mock_pending_items(mocker, [item])
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(b""),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.failed.value
+        assert item.result is None
+
+    def test_malformed_line_does_not_abort_other_items(self, mocker):
+        job = self._make_job(mocker)
+        item1 = _make_fake_item(mocker, "bad")
+        item2 = _make_fake_item(mocker, "good")
+        self._mock_pending_items(mocker, [item1, item2])
+        payload = {
+            "ingredients": [
+                {
+                    "language": "en",
+                    "ingredients": "water",
+                    "not_fully_readable": False,
+                }
+            ],
+            "comment": None,
+        }
+        content = "\n".join(
+            [
+                "not-json {{{",
+                self._success_line("good", payload),
+            ]
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(content.encode()),
+        )
+
+        _collect_results(job)
+
+        # The malformed line is skipped; "good" is still collected, "bad" has
+        # no matching line so it is marked failed.
+        assert item1.status == BatchJobStatus.failed.value
+        assert item2.status == BatchJobStatus.completed.value
+        assert item2.result["ingredients"][0]["ingredients"] == "water"
+
+    def test_invalid_body_marks_item_failed(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, "1")
+        self._mock_pending_items(mocker, [item])
+        line = json.dumps(
+            {
+                "custom_id": "1",
+                "response": {"status_code": 200, "body": "not-valid-json-for-model"},
+            }
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(line.encode()),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.failed.value
+        assert item.result is None

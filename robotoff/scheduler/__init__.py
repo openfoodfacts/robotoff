@@ -380,5 +380,21 @@ def run():
         max_instances=1,
     )
 
+    # This job polls in-flight batch ingredient extraction jobs and collects
+    # results for the completed ones.
+    def _update_full_extraction_batch_jobs():
+        from robotoff.prediction.full_extraction_batch import (
+            update_batch_job_statuses,
+        )
+
+        update_batch_job_statuses()
+
+    scheduler.add_job(
+        _update_full_extraction_batch_jobs,
+        "interval",
+        minutes=60,
+        max_instances=1,
+    )
+
     scheduler.add_listener(exception_listener, EVENT_JOB_ERROR)
     scheduler.start()

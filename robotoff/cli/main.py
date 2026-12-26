@@ -1323,6 +1323,21 @@ def launch_full_extraction_batch_job(
 
 
 @app.command()
+def update_full_extraction_batch_jobs() -> None:
+    """Update statuses of in-flight full extraction batch jobs and collect
+    results for completed ones."""
+    from robotoff.models import db
+    from robotoff.prediction.full_extraction_batch import update_batch_job_statuses
+    from robotoff.utils.logger import get_logger
+
+    logger = get_logger()
+
+    with db:
+        updated = update_batch_job_statuses()
+    logger.info("Updated %d batch job(s).", updated)
+
+
+@app.command()
 def launch_normalize_barcode_job(
     batch_size: int = 100_000,
     launch_prediction: bool = True,

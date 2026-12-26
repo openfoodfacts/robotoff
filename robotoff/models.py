@@ -14,6 +14,7 @@ from playhouse.shortcuts import model_to_dict
 from robotoff import settings
 from robotoff.off import generate_image_url
 from robotoff.types import ProductIdentifier, ServerType
+from robotoff.utils import utcnow
 
 db = PooledPostgresqlExtDatabase(
     settings.POSTGRES_DB,
@@ -442,8 +443,8 @@ class BatchJob(BaseModel):
     """Table to store batch processing jobs submitted to the Scaleway
     Generative API batch endpoint."""
 
-    created_at = peewee.DateTimeField(default=datetime.datetime.utcnow)
-    updated_at = peewee.DateTimeField(default=datetime.datetime.utcnow)
+    created_at = peewee.DateTimeField(default=utcnow)
+    updated_at = peewee.DateTimeField(default=utcnow)
     # One of the values of `BatchJobStatus` in
     # robotoff/prediction/full_extraction_batch.py.
     status = peewee.CharField(max_length=30, index=True)
@@ -452,7 +453,7 @@ class BatchJob(BaseModel):
     # robotoff/prediction/full_extraction_batch.py.
     type = peewee.CharField(max_length=100, index=True)
     # Batch id returned by the Scaleway Generative API.
-    scaleway_batch_id = peewee.CharField(max_length=255, null=True, index=True)
+    scaleway_batch_id = peewee.UUIDField(null=True, index=True)
     input_file_url = peewee.TextField(null=True)
     output_file_url = peewee.TextField(null=True)
 
@@ -472,7 +473,7 @@ class BatchJobItem(BaseModel):
     status = peewee.CharField(max_length=30, null=False)
     # The result of the extraction for this item, once collected.
     result = BinaryJSONField(null=True)
-    created_at = peewee.DateTimeField(default=datetime.datetime.utcnow)
+    created_at = peewee.DateTimeField(default=utcnow)
 
 
 MODELS = [
