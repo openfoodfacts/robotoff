@@ -23,8 +23,8 @@ class IngredientList(BaseModel):
         description="Full ingredient list text. The ingredient text should not include "
         "any prefix such as 'Ingredients:' or 'Ingredients list:'. It should only "
         "include the actual list of ingredients. Allergen mentions should be included "
-        "in the ingredient list only if they are present just after the ingredient list, "
-        "and not in a separate allergen statement. Do *NOT* reconstruct missing parts of "
+        "in the ingredient list if they are present on the packaging. "
+        "Do *NOT* reconstruct missing parts of "
         "the ingredient list if it cannot be read entirely because of truncation,  "
         "occlusion or glare, just return the readable part of the ingredient list.",
     )
