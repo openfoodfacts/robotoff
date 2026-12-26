@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.85.18](https://github.com/openfoodfacts/robotoff/compare/v1.85.17...v1.85.18) (2026-12-26)
+
+
+### Bug Fixes
+
+* fix unit test ([8689d26](https://github.com/openfoodfacts/robotoff/commit/8689d269b547b89336e7effc8c1d69c2017e4808))
+
 ## [1.85.17](https://github.com/openfoodfacts/robotoff/compare/v1.85.16...v1.85.17) (2026-12-17)
 
 
