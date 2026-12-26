@@ -12,7 +12,7 @@ from playhouse.postgres_ext import ArrayField, BinaryJSONField
 from playhouse.shortcuts import model_to_dict
 
 from robotoff import settings
-from robotoff.off import generate_image_url
+from robotoff.off import generate_aws_image_url, generate_image_url
 from robotoff.types import ProductIdentifier, ServerType
 from robotoff.utils import utcnow
 
@@ -314,6 +314,16 @@ class ImageModel(BaseModel):
         :return: the image URL
         """
         return generate_image_url(self.get_product_id(), Path(self.source_image).stem)
+
+    def get_aws_image_url(self) -> str:
+        """Get the full AWS image URL from the product `barcode`, `server_type`
+        and `source_image` fields.
+
+        :return: the URL of the image stored on AWS S3
+        """
+        return generate_aws_image_url(
+            self.get_product_id(), Path(self.source_image).stem
+        )
 
 
 class ImagePrediction(BaseModel):

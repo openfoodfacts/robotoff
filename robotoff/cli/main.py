@@ -1273,8 +1273,11 @@ def launch_full_extraction_batch_job(
         help="LLM model to use for extraction, defaults to "
         "LLM_PRODUCT_EXTRACTION_MODEL",
     ),
-    limit: int | None = typer.Option(
-        None, help="Maximum number of images to submit, defaults to None (all)"
+    limit: int = typer.Option(
+        5_000, help="Maximum number of images to submit, defaults to 5000"
+    ),
+    order_by_latest: bool = typer.Option(
+        True, help="Process latest uploaded images first"
     ),
 ) -> None:
     """Launch a full extraction batch job on all images without a
@@ -1302,8 +1305,11 @@ def launch_full_extraction_batch_job(
                 & (ImageModel.deleted == False),  # noqa: E712
             )
         )
+        if order_by_latest:
+            query = query.order_by(ImageModel.uploaded_at.desc())
         if limit is not None:
             query = query.limit(limit)
+
         images = list(query)
 
     if not images:

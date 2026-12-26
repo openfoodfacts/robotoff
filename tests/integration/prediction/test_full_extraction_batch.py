@@ -159,6 +159,9 @@ def test_update_batch_job_statuses_collects_results(peewee_db, mocker):
             "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
             return_value=io.BytesIO(output_lines.encode()),
         )
+        generate_insights_from_batch_job_items_mock = mocker.patch(
+            "robotoff.prediction.full_extraction_batch.generate_insights_from_batch_job_items"
+        )
 
         updated = update_batch_job_statuses()
 
@@ -172,3 +175,5 @@ def test_update_batch_job_statuses_collects_results(peewee_db, mocker):
         db_item2 = BatchJobItem.get_by_id(item2.id)
         assert db_item2.status == BatchJobStatus.failed.value
         assert db_item2.result is None
+
+        generate_insights_from_batch_job_items_mock.assert_called_once()

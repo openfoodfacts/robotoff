@@ -12,6 +12,8 @@ from pydantic_ai.settings import ThinkingLevel
 
 from robotoff import settings
 
+LLM_SCHEMA_VERSION = "1.0"
+
 
 class IngredientList(BaseModel):
     language: str = Field(

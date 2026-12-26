@@ -2838,10 +2838,10 @@ class TestIngredientDetectionImporter:
         prediction = self._get_default_prediction()
 
         # Product is None, we return the default priority
-        assert IngredientDetectionImporter.get_candidate_priority(None, prediction) == 1
+        assert IngredientDetectionImporter.get_candidate_priority(None, prediction) == 2
 
         # The ingredient detection comes from the image that is selected
-        # for the prediction language, so we return the highest priority
+        # for the prediction language, but with the classical model, so we return the medium priority (1)
         assert (
             IngredientDetectionImporter.get_candidate_priority(
                 Product(
@@ -2855,7 +2855,7 @@ class TestIngredientDetectionImporter:
                 ),
                 prediction,
             )
-            == 2
+            == 1
         )
 
         # Otherwise we return the default priority
@@ -2872,7 +2872,25 @@ class TestIngredientDetectionImporter:
                 ),
                 prediction,
             )
-            == 1
+            == 2
+        )
+
+        prediction.predictor = "llm"
+        # Predictor is the LLM, return the highest priority
+        assert (
+            IngredientDetectionImporter.get_candidate_priority(
+                Product(
+                    {
+                        "code": DEFAULT_BARCODE,
+                        "images": {
+                            "1": {},
+                            "ingredients_en": {"imgid": "1", "rev": "10", "angle": "0"},
+                        },
+                    }
+                ),
+                prediction,
+            )
+            == 0
         )
 
     def test_generate_candidates(self):
@@ -2910,9 +2928,9 @@ class TestIngredientDetectionImporter:
         assert candidate.type == InsightType.ingredient_detection.name
         assert candidate.barcode == DEFAULT_BARCODE
         assert candidate.value_tag == "en"
-        # Priority 2, as the image is selected as ingredient image for the prediction
-        # language
-        assert candidate.data == {"priority": 2, "rotation": 180, **prediction.data}
+        # Priority 1, as the image is selected as ingredient image for the prediction
+        # language and predictor is not 'llm'
+        assert candidate.data == {"priority": 1, "rotation": 180, **prediction.data}
         assert candidate.source_image == DEFAULT_SOURCE_IMAGE
         assert candidate.server_type == DEFAULT_SERVER_TYPE.name
         assert candidate.lc == ["en"]

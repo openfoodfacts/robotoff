@@ -23,7 +23,7 @@ class FakeImage:
         self.id = image_id
         self.deleted = deleted
 
-    def get_image_url(self) -> str:
+    def get_aws_image_url(self) -> str:
         return f"https://images.example/products/{self.id}/1.jpg"
 
 
@@ -308,7 +308,9 @@ def _mock_status_poll(mocker, jobs, items):
         return_value=job_query,
     )
     item_query = mocker.Mock()
+    item_query.join.return_value.where.return_value.iterator.return_value = iter(items)
     item_query.where.return_value.iterator.return_value = iter(items)
+
     mocker.patch(
         "robotoff.prediction.full_extraction_batch.BatchJobItem.select",
         return_value=item_query,
@@ -460,6 +462,9 @@ class TestCollectResults:
     def _mock_pending_items(self, mocker, items):
         item_query = mocker.Mock()
         item_query.where.return_value.iterator.return_value = iter(list(items))
+        item_query.join.return_value.where.return_value.iterator.return_value = iter(
+            list(items)
+        )
         mocker.patch(
             "robotoff.prediction.full_extraction_batch.BatchJobItem.select",
             return_value=item_query,

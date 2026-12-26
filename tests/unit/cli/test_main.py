@@ -24,6 +24,7 @@ def test_launch_full_extraction_batch_job(mocker):
     images_query = mocker.MagicMock()
     images_query.join.return_value = images_query
     images_query.where.return_value = images_query
+    images_query.order_by.return_value = images_query
     images_query.limit.return_value = images_query
     images_query.__iter__.return_value = iter([fake_image])
 
@@ -38,8 +39,8 @@ def test_launch_full_extraction_batch_job(mocker):
     launch_full_extraction_batch_job(
         server_type=ServerType.off, model="test-model", limit=10
     )
-
-    images_query.limit.assert_called_once_with(10)
+    images_query.order_by.assert_called_once_with(None)
+    images_query.order_by.return_value.limit.assert_called_once_with(10)
     create_batch.assert_called_once()
     assert create_batch.call_args.args[0] == [fake_image]
     assert create_batch.call_args.kwargs["model"] == "test-model"

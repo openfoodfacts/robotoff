@@ -151,6 +151,17 @@ def generate_image_url(product_id: ProductIdentifier, image_id: str) -> str:
     )
 
 
+def generate_aws_image_url(product_id: ProductIdentifier, image_id: str) -> str:
+    """Generate the AWS image URL for a specific product and
+    image ID.
+
+    :param product_id: the product identifier
+    :param image_id: the image ID (ex: `1`, `ingredients_fr.full`,...)
+    :return: the generated URL of the image stored on AWS S3
+    """
+    return f"https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data{generate_image_path(product_id, image_id)}"
+
+
 def is_valid_image(product_id: ProductIdentifier, image_id: str) -> bool:
     product = get_product(product_id, fields=["images"])
 

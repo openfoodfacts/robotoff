@@ -21,8 +21,13 @@ from openai import OpenAI
 from openfoodfacts.types import JSONType
 
 from robotoff import models, settings
+from robotoff.insights.importer import import_insights
 from robotoff.models import BatchJob, BatchJobItem, ImageModel, batch_insert
-from robotoff.prediction.full_extraction import FoodProductInfoExtractionResponseModel
+from robotoff.prediction.full_extraction import (
+    LLM_SCHEMA_VERSION,
+    FoodProductInfoExtractionResponseModel,
+)
+from robotoff.types import Prediction, PredictionType, ServerType
 from robotoff.utils import dump_jsonl, get_logger, utcnow
 from robotoff.utils.scaleway_object_storage import (
     download_file_from_scaleway,
@@ -147,7 +152,12 @@ def create_full_extraction_batch(
         raise ValueError("no valid image provided")
 
     requests = (
-        build_ingredient_extraction_request(image.get_image_url(), model, str(image.id))
+        build_ingredient_extraction_request(
+            # We use AWS S3 image to avoid overloading the image server
+            image.get_aws_image_url(),
+            model,
+            str(image.id),
+        )
         for image in unique_images.values()
     )
     object_name = f"{settings.SCALEWAY_BATCH_BUCKET_PREFIX}/{uuid.uuid4()}.jsonl"
@@ -286,7 +296,7 @@ def _validate_output_body(body: Any) -> JSONType | None:
     return validated.model_dump()
 
 
-def _collect_results(batch_job: BatchJob) -> list[int] | None:
+def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
     """Download the output file of a `completed` batch job and collect results.
 
     Only still-pending items are resolved, each in isolation so a failure
@@ -295,14 +305,15 @@ def _collect_results(batch_job: BatchJob) -> list[int] | None:
     never stays in the poll set forever.
 
     :param batch_job: The batch job to collect results from.
-    :return: The list of image IDs for which tasks were successfully completed.
+    :return: The list of completed task items.
     """
     if not batch_job.input_file_url:
         logger.warning("batch job %s has no input file URL", batch_job.id)
-        return
+        return []
 
-    pending_items = list(
-        BatchJobItem.select()
+    pending_items: list[BatchJobItem] = list(
+        BatchJobItem.select(BatchJobItem, ImageModel)
+        .join(ImageModel)
         .where(
             BatchJobItem.batch_job == batch_job.id,
             BatchJobItem.status == BatchJobStatus.pending.value,
@@ -310,7 +321,7 @@ def _collect_results(batch_job: BatchJob) -> list[int] | None:
         .iterator()
     )
     if not pending_items:
-        return
+        return []
 
     object_name = _build_output_object_name(typing.cast(str, batch_job.input_file_url))
     try:
@@ -319,11 +330,11 @@ def _collect_results(batch_job: BatchJob) -> list[int] | None:
         logger.exception(
             "failed to download batch output %s for job %s", object_name, batch_job.id
         )
-        return
+        return []
 
     pending_custom_ids = {item.custom_id for item in pending_items}
     lines_by_custom_id: dict[str, dict] = {}
-    successfull_image_ids = []
+    completed_items = []
     for raw_line in output:
         line_str = raw_line.decode("utf-8").strip()
         if not line_str:
@@ -380,9 +391,9 @@ def _collect_results(batch_job: BatchJob) -> list[int] | None:
                 result=result,
             )
             if success:
-                successfull_image_ids.append(item.custom_id)
+                completed_items.append(item)
 
-    return successfull_image_ids
+    return completed_items
 
 
 def _fail_pending_items(batch_job: BatchJob) -> None:
@@ -400,13 +411,50 @@ def _fail_pending_items(batch_job: BatchJob) -> None:
             _update_item(item, status=BatchJobStatus.failed)
 
 
-def _update_single_job(batch_job: BatchJob) -> bool:
+def generate_insights_from_batch_job_items(batch_job_items: list[BatchJobItem]) -> None:
+    for batch_job_item in batch_job_items:
+        ingredient_prediction_data = (
+            FoodProductInfoExtractionResponseModel.model_validate(batch_job_item.result)
+        )
+        image = typing.cast(ImageModel, batch_job_item.image)
+        predictions = []
+        server_type = ServerType[typing.cast(str, image.server_type)]
+        for ingredient_list in ingredient_prediction_data.ingredients:
+            if ingredient_list.not_fully_readable or not ingredient_list.ingredients:
+                continue
+            lang = ingredient_list.language.lower()
+            prediction_data = {
+                "lang": {"lang": lang},
+                "text": ingredient_list.ingredients,
+            }
+            prediction = Prediction(
+                barcode=typing.cast(str, image.barcode),
+                type=PredictionType.ingredient_detection,
+                # We save the language code in the value_tag field
+                value_tag=lang,
+                value=None,
+                automatic_processing=False,
+                predictor="llm",
+                predictor_version=f"{settings.LLM_PRODUCT_EXTRACTION_MODEL}:{LLM_SCHEMA_VERSION}",
+                data=prediction_data,
+                confidence=None,
+                server_type=server_type,
+                source_image=typing.cast(str, image.source_image),
+            )
+            predictions.append(prediction)
+
+        imported = import_insights(predictions, server_type=server_type)
+        logger.info(imported)
+
+
+def _update_single_job(batch_job: BatchJob) -> tuple[bool, list[BatchJobItem]]:
     """Query the remote status of one batch job and apply the transition.
 
     :return: True if the job status changed, False otherwise.
     """
+    completed_items = []
     if not batch_job.scaleway_batch_id:
-        return False
+        return False, completed_items
 
     client = _get_openai_client()
     batch = client.batches.retrieve(str(batch_job.scaleway_batch_id))
@@ -416,8 +464,8 @@ def _update_single_job(batch_job: BatchJob) -> bool:
         # Result collection is retryable: even if the job is already marked
         # completed, still-pending items may be collected on a later run.
         if remote_status is BatchJobStatus.completed:
-            _collect_results(batch_job)
-        return False
+            completed_items = _collect_results(batch_job)
+        return False, completed_items
 
     logger.info(
         "batch job %s transitioning %s -> %s",
@@ -433,14 +481,14 @@ def _update_single_job(batch_job: BatchJob) -> bool:
     ):
         _update_job(batch_job, status=remote_status)
         if remote_status is BatchJobStatus.completed:
-            _collect_results(batch_job)
+            completed_items = _collect_results(batch_job)
         else:
             _fail_pending_items(batch_job)
-        return True
+        return True, completed_items
 
     # In-flight transition (validating/in_progress/cancelling): just mirror it.
     _update_job(batch_job, status=remote_status)
-    return True
+    return True, completed_items
 
 
 def update_batch_job_statuses() -> int:
@@ -455,33 +503,29 @@ def update_batch_job_statuses() -> int:
         BatchJobStatus.cancelling.value,
     ]
 
-    # Also re-collect results for completed jobs that still have pending items
-    # (e.g. an interrupted run) without re-processing already-collected ones.
-    pending_item_jobs = BatchJobItem.select(BatchJobItem.batch_job).where(
-        BatchJobItem.status == BatchJobStatus.pending.value
-    )
     jobs = (
         BatchJob.select()
         .where(
             (BatchJob.type == BatchJobType.full_extraction.value)
             & (BatchJob.scaleway_batch_id.is_null(False))
-            & (
-                BatchJob.status.in_(active_statuses)
-                | (
-                    (BatchJob.status == BatchJobStatus.completed.value)
-                    & BatchJob.id.in_(pending_item_jobs)
-                )
-            )
+            & (BatchJob.status.in_(active_statuses))
         )
         .iterator()
     )
 
     updated = 0
     for batch_job in jobs:
+        completed_items = []
         try:
-            if _update_single_job(batch_job):
+            updated_status, completed_items = _update_single_job(batch_job)
+            if updated_status:
                 updated += 1
         except Exception:
             # One bad job (network, parse, ...) must not abort the whole poll.
             logger.exception("failed to poll batch job %s", batch_job.id)
+        if completed_items:
+            try:
+                generate_insights_from_batch_job_items(completed_items)
+            except Exception:
+                logger.exception("error during insight import from LLM batch items")
     return updated
