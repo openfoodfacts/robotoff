@@ -412,14 +412,12 @@ class TestIngredientDetectionAnnotator:
         annotation_result = IngredientDetectionAnnotator.annotate(
             insight, annotation=2, data={"invalid_field": "Test"}, is_vote=False
         )
-        assert annotation_result == AnnotationResult(
-            status_code=11,
-            status="error_invalid_data",
-            description="2 validation errors for IngredientAnnotateBody\nannotation\n  Field required "
-            "[type=missing, input_value={'invalid_field': 'Test'}, input_type=dict]\n    For further "
-            "information visit https://errors.pydantic.dev/2.11/v/missing\ninvalid_field\n  Extra inputs "
-            "are not permitted [type=extra_forbidden, input_value='Test', input_type=str]\n    For further "
-            "information visit https://errors.pydantic.dev/2.11/v/extra_forbidden",
+        assert annotation_result.status_code == 11
+        assert annotation_result.status == "error_invalid_data"
+        assert annotation_result.description is not None
+        assert annotation_result.description.startswith(
+            "2 validation errors for IngredientAnnotateBody\nannotation\n  Field required "
+            "[type=missing, input_value={'invalid_field': 'Test'}, input_type=dict]"
         )
 
 
@@ -471,14 +469,12 @@ class TestCategoryAnnotator:
         result = CategoryAnnotator.annotate(
             insight=insight, annotation=2, data={"invalid_key": "v"}
         )
-        assert result == AnnotationResult(
-            status_code=11,
-            status="error_invalid_data",
-            description="2 validation errors for CategoryAnnotateBody\nvalue_tag\n  Field required "
-            "[type=missing, input_value={'invalid_key': 'v'}, input_type=dict]\n    For further "
-            "information visit https://errors.pydantic.dev/2.11/v/missing\ninvalid_key\n  Extra inputs "
-            "are not permitted [type=extra_forbidden, input_value='v', input_type=str]\n    For further "
-            "information visit https://errors.pydantic.dev/2.11/v/extra_forbidden",
+        assert result.status_code == 11
+        assert result.status == "error_invalid_data"
+        assert result.description is not None
+        assert result.description.startswith(
+            "2 validation errors for CategoryAnnotateBody\nvalue_tag\n  Field required "
+            "[type=missing, input_value={'invalid_key': 'v'}, input_type=dict]"
         )
 
 

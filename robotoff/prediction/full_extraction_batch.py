@@ -1,4 +1,4 @@
-"""Submit batch full ingredient extraction jobs to the Scaleway Generative API.
+"""Submit batch jobs for product info extraction to the Scaleway Generative API.
 
 This mirrors the interactive `robotoff/prediction/full_extraction.py:extract()`
 but for a batch of `ImageModel`s, using the OpenAI-compatible batch endpoint:
@@ -6,24 +6,28 @@ one JSONL input file is uploaded to Scaleway Object Storage and submitted via
 `client.batches.create`.
 """
 
-import datetime
 import enum
 import functools
 import json
 import tempfile
+import typing
 import uuid
-from collections.abc import Iterable
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
+from urllib.parse import urlsplit
 
 import orjson
 from openai import OpenAI
+from openfoodfacts.types import JSONType
 
 from robotoff import models, settings
 from robotoff.models import BatchJob, BatchJobItem, ImageModel, batch_insert
 from robotoff.prediction.full_extraction import FoodProductInfoExtractionResponseModel
-from robotoff.utils import get_logger
-from robotoff.utils.scaleway_object_storage import upload_file_to_scaleway
+from robotoff.utils import dump_jsonl, get_logger, utcnow
+from robotoff.utils.scaleway_object_storage import (
+    download_file_from_scaleway,
+    upload_file_to_scaleway,
+)
 
 logger = get_logger(__name__)
 
@@ -34,18 +38,26 @@ DEFAULT_INSTRUCTIONS = (
 
 
 class BatchJobStatus(enum.StrEnum):
-    pending = "pending"
-    validating = "validating"
-    in_progress = "in_progress"
-    completed = "completed"
-    failed = "failed"
-    cancelling = "cancelling"
-    cancelled = "cancelled"
-    expired = "expired"
+    pending = enum.auto()
+    validating = enum.auto()
+    in_progress = enum.auto()
+    completed = enum.auto()
+    failed = enum.auto()
+    cancelling = enum.auto()
+    cancelled = enum.auto()
+    expired = enum.auto()
+    invalid_schema = enum.auto()
 
 
 class BatchJobType(enum.StrEnum):
     full_extraction = "full_extraction"
+
+
+def _get_openai_client() -> OpenAI:
+    return OpenAI(
+        api_key=settings.OPENAI_API_KEY,
+        base_url=settings.SCALEWAY_BATCH_API_BASE_URL,
+    )
 
 
 @functools.lru_cache(maxsize=1)
@@ -60,7 +72,7 @@ def _build_system_prompt() -> str:
 
 
 @functools.lru_cache(maxsize=1)
-def _build_response_format() -> dict:
+def _build_response_format() -> JSONType:
     """Build the `response_format` json_schema config from the output model."""
     base_output_type = FoodProductInfoExtractionResponseModel
     return {
@@ -74,12 +86,12 @@ def _build_response_format() -> dict:
 
 
 def build_ingredient_extraction_request(
-    image: ImageModel, model: str, custom_id: str
-) -> dict:
+    image_url: str, model: str, custom_id: str
+) -> JSONType:
     """Build one JSONL request object for the given image."""
     user_content = [
         {"type": "text", "text": DEFAULT_INSTRUCTIONS},
-        {"type": "image_url", "image_url": {"url": image.get_image_url()}},
+        {"type": "image_url", "image_url": {"url": image_url}},
     ]
     body = {
         "model": model,
@@ -97,13 +109,6 @@ def build_ingredient_extraction_request(
     }
 
 
-def write_jsonl(requests: Iterable[dict], path: str | Path) -> None:
-    """Write request objects to a JSONL file, one per line."""
-    with open(path, "w") as file:
-        for request in requests:
-            file.write(orjson.dumps(request).decode() + "\n")
-
-
 def _update_job(
     batch_job: BatchJob,
     *,
@@ -111,14 +116,13 @@ def _update_job(
     scaleway_batch_id: str | None = None,
     input_file_url: str | None = None,
 ) -> None:
-    with models.db.atomic():
-        batch_job.status = status.value
-        batch_job.updated_at = datetime.datetime.utcnow()
-        if scaleway_batch_id is not None:
-            batch_job.scaleway_batch_id = scaleway_batch_id
-        if input_file_url is not None:
-            batch_job.input_file_url = input_file_url
-        batch_job.save()
+    batch_job.status = status.value  # type: ignore
+    batch_job.updated_at = utcnow()  # type: ignore
+    if scaleway_batch_id is not None:
+        batch_job.scaleway_batch_id = scaleway_batch_id  # type: ignore
+    if input_file_url is not None:
+        batch_job.input_file_url = input_file_url  # type: ignore
+    batch_job.save()
 
 
 def create_full_extraction_batch(
@@ -126,7 +130,7 @@ def create_full_extraction_batch(
     *,
     model: str = settings.LLM_PRODUCT_EXTRACTION_MODEL,
 ) -> BatchJob:
-    """Submit a batch ingredient extraction job for the given images.
+    """Submit a batch full extraction job for the given images.
 
     :param images: the images to extract ingredient lists from
     :param model: the LLM model to use
@@ -143,7 +147,7 @@ def create_full_extraction_batch(
         raise ValueError("no valid image provided")
 
     requests = (
-        build_ingredient_extraction_request(image, model, str(image.id))
+        build_ingredient_extraction_request(image.get_image_url(), model, str(image.id))
         for image in unique_images.values()
     )
     object_name = f"{settings.SCALEWAY_BATCH_BUCKET_PREFIX}/{uuid.uuid4()}.jsonl"
@@ -171,7 +175,7 @@ def create_full_extraction_batch(
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         local_path = Path(tmp_dir) / Path(object_name).name
-        write_jsonl(requests, local_path)
+        dump_jsonl(local_path, requests)
         try:
             input_file_url = upload_file_to_scaleway(local_path, object_name)
         except Exception:
@@ -186,10 +190,7 @@ def create_full_extraction_batch(
     )
 
     try:
-        client = OpenAI(
-            api_key=settings.OPENAI_API_KEY,
-            base_url=settings.SCALEWAY_BATCH_API_BASE_URL,
-        )
+        client = _get_openai_client()
         batch = client.batches.create(
             input_file_id=input_file_url,
             endpoint=BATCH_ENDPOINT,
@@ -209,3 +210,269 @@ def create_full_extraction_batch(
         input_file_url=input_file_url,
     )
     return batch_job
+
+
+def _build_output_object_name(input_file_url: str) -> str:
+    """Derive the Scaleway output object name from the input file URL.
+
+    Scaleway writes results to the same bucket as `{filename}_output.jsonl`.
+    """
+    parts = urlsplit(input_file_url)
+    if parts.scheme != "https" or not parts.hostname or not parts.path:
+        raise ValueError(f"malformed input file URL: {input_file_url!r}")
+    object_name = parts.path.lstrip("/")
+    if not object_name.endswith(".jsonl"):
+        raise ValueError(f"malformed input file URL: {input_file_url!r}")
+    return f"{object_name[: -len('.jsonl')]}_output.jsonl"
+
+
+_REMOTE_TO_LOCAL_STATUS = {
+    "validating": BatchJobStatus.validating,
+    "in_progress": BatchJobStatus.in_progress,
+    "finalizing": BatchJobStatus.in_progress,
+    "completed": BatchJobStatus.completed,
+    "failed": BatchJobStatus.failed,
+    "cancelling": BatchJobStatus.cancelling,
+    "cancelled": BatchJobStatus.cancelled,
+    "expired": BatchJobStatus.expired,
+}
+
+
+def _map_remote_status(status: str) -> BatchJobStatus:
+    """Map a remote (OpenAI/Scaleway) batch status to a local `BatchJobStatus`."""
+    try:
+        return _REMOTE_TO_LOCAL_STATUS[status]
+    except KeyError:
+        raise ValueError(f"unknown remote batch status: {repr(status)}") from None
+
+
+def _update_item(
+    batch_job_item: BatchJobItem,
+    *,
+    status: BatchJobStatus,
+    result: JSONType | None = None,
+) -> None:
+    """Update a `BatchJobItem` status (and optional result).
+
+    Must be called inside `models.db.atomic()`: callers batch all item updates
+    of a job within a single transaction.
+    """
+    batch_job_item.status = status.value  # type: ignore
+    if result is not None:
+        batch_job_item.result = result  # type: ignore
+    batch_job_item.save()
+
+
+def _is_successful_line(line: dict) -> bool:
+    """Return whether a decoded output line represents a successful response."""
+    if line.get("error"):
+        return False
+    response = line.get("response") or {}
+    return response.get("status_code") == 200
+
+
+def _validate_output_body(body: Any) -> JSONType | None:
+    """Validate a single output line's `response.body` against the extraction
+    response model, returning the validated dump or None on error."""
+    base_model = FoodProductInfoExtractionResponseModel
+    try:
+        if isinstance(body, str):
+            validated = base_model.model_validate_json(body)
+        else:
+            validated = base_model.model_validate(body)
+    except Exception:
+        logger.exception("failed to validate batch output body")
+        return None
+    return validated.model_dump()
+
+
+def _collect_results(batch_job: BatchJob) -> None:
+    """Download the output file of a `completed` batch job and collect results.
+
+    Only still-pending items are resolved, each in isolation so a failure
+    parsing one line does not prevent the others from being processed. Items
+    without a matching output line are marked `failed` so a `completed` job
+    never stays in the poll set forever.
+    """
+    if not batch_job.input_file_url:
+        logger.warning("batch job %s has no input file URL", batch_job.id)
+        return
+
+    pending_items = list(
+        BatchJobItem.select()
+        .where(
+            BatchJobItem.batch_job == batch_job.id,
+            BatchJobItem.status == BatchJobStatus.pending.value,
+        )
+        .iterator()
+    )
+    if not pending_items:
+        return
+
+    object_name = _build_output_object_name(typing.cast(str, batch_job.input_file_url))
+    try:
+        output = download_file_from_scaleway(object_name)
+    except Exception:
+        logger.exception(
+            "failed to download batch output %s for job %s", object_name, batch_job.id
+        )
+        return
+
+    pending_custom_ids = {item.custom_id for item in pending_items}
+    lines_by_custom_id: dict[str, dict] = {}
+    for raw_line in output:
+        line_str = raw_line.decode("utf-8").strip()
+        if not line_str:
+            continue
+        try:
+            line = orjson.loads(line_str)
+        except Exception:
+            logger.exception("failed to parse output line for job %s", batch_job.id)
+            continue
+        custom_id = line.get("custom_id")
+        if custom_id is not None and str(custom_id) in pending_custom_ids:
+            lines_by_custom_id[str(custom_id)] = line
+
+    with models.db.atomic():
+        for item in pending_items:
+            line = lines_by_custom_id.get(item.custom_id)
+            if line is None:
+                logger.info(
+                    "marking item %s of job %s failed (no output line)",
+                    item.custom_id,
+                    batch_job.id,
+                )
+                _update_item(item, status=BatchJobStatus.failed)
+                continue
+            if not _is_successful_line(line):
+                logger.info(
+                    "marking item %s of job %s failed", item.custom_id, batch_job.id
+                )
+                _update_item(item, status=BatchJobStatus.failed)
+                continue
+            try:
+                message_content = line["response"]["body"]["choices"][0]["message"][
+                    "content"
+                ]
+            except Exception:
+                logger.info(
+                    "marking item %s of job %s failed (invalid output)",
+                    item.custom_id,
+                    batch_job.id,
+                )
+                _update_item(item, status=BatchJobStatus.failed)
+                continue
+
+            result = _validate_output_body(message_content)
+            logger.info(
+                "collecting result for item %s of job %s", item.custom_id, batch_job.id
+            )
+            _update_item(
+                item,
+                status=BatchJobStatus.completed
+                if result is not None
+                else BatchJobStatus.invalid_schema,
+                result=result,
+            )
+
+
+def _fail_pending_items(batch_job: BatchJob) -> None:
+    """Mark all still-pending items of a terminally-failed job as `failed`."""
+    with models.db.atomic():
+        items = (
+            BatchJobItem.select()
+            .where(
+                BatchJobItem.batch_job == batch_job.id,
+                BatchJobItem.status == BatchJobStatus.pending.value,
+            )
+            .iterator()
+        )
+        for item in items:
+            _update_item(item, status=BatchJobStatus.failed)
+
+
+def _update_single_job(batch_job: BatchJob) -> bool:
+    """Query the remote status of one batch job and apply the transition.
+
+    :return: True if the job status changed, False otherwise.
+    """
+    if not batch_job.scaleway_batch_id:
+        return False
+
+    client = _get_openai_client()
+    batch = client.batches.retrieve(str(batch_job.scaleway_batch_id))
+    remote_status = _map_remote_status(batch.status)
+
+    if remote_status.value == batch_job.status:
+        # Result collection is retryable: even if the job is already marked
+        # completed, still-pending items may be collected on a later run.
+        if remote_status is BatchJobStatus.completed:
+            _collect_results(batch_job)
+        return False
+
+    logger.info(
+        "batch job %s transitioning %s -> %s",
+        batch_job.id,
+        batch_job.status,
+        remote_status.value,
+    )
+    if remote_status in (
+        BatchJobStatus.completed,
+        BatchJobStatus.failed,
+        BatchJobStatus.cancelled,
+        BatchJobStatus.expired,
+    ):
+        _update_job(batch_job, status=remote_status)
+        if remote_status is BatchJobStatus.completed:
+            _collect_results(batch_job)
+        else:
+            _fail_pending_items(batch_job)
+        return True
+
+    # In-flight transition (validating/in_progress/cancelling): just mirror it.
+    _update_job(batch_job, status=remote_status)
+    return True
+
+
+def update_batch_job_statuses() -> int:
+    """Poll all in-flight full-extraction batch jobs and collect results.
+
+    :return: the number of jobs whose status changed.
+    """
+    active_statuses = [
+        BatchJobStatus.pending.value,
+        BatchJobStatus.validating.value,
+        BatchJobStatus.in_progress.value,
+        BatchJobStatus.cancelling.value,
+    ]
+
+    # Also re-collect results for completed jobs that still have pending items
+    # (e.g. an interrupted run) without re-processing already-collected ones.
+    pending_item_jobs = BatchJobItem.select(BatchJobItem.batch_job).where(
+        BatchJobItem.status == BatchJobStatus.pending.value
+    )
+    jobs = (
+        BatchJob.select()
+        .where(
+            (BatchJob.type == BatchJobType.full_extraction.value)
+            & (BatchJob.scaleway_batch_id.is_null(False))
+            & (
+                BatchJob.status.in_(active_statuses)
+                | (
+                    (BatchJob.status == BatchJobStatus.completed.value)
+                    & BatchJob.id.in_(pending_item_jobs)
+                )
+            )
+        )
+        .iterator()
+    )
+
+    updated = 0
+    for batch_job in jobs:
+        try:
+            if _update_single_job(batch_job):
+                updated += 1
+        except Exception:
+            # One bad job (network, parse, ...) must not abort the whole poll.
+            logger.exception("failed to poll batch job %s", batch_job.id)
+    return updated
