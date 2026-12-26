@@ -2825,8 +2825,8 @@ class TestIngredientDetectionImporter:
         assert IngredientDetectionImporter.keep_prediction(None, prediction) is True
 
         prediction_with_low_confidence = self._get_default_prediction()
-        prediction_with_low_confidence.data["fraction_known_ingredients"] = 0.5
-        # If the fraction of known ingredients is below 0.6, we discard the prediction
+        prediction_with_low_confidence.data["fraction_known_ingredients"] = 0.15
+        # If the fraction of known ingredients is below 0.2, we discard the prediction
         assert (
             IngredientDetectionImporter.keep_prediction(
                 Product({"code": DEFAULT_BARCODE}), prediction_with_low_confidence
