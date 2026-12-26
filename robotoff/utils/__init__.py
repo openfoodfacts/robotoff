@@ -98,7 +98,7 @@ def get_open_fn(filepath: str | pathlib.Path) -> Callable:
 def text_file_iter(filepath: str | pathlib.Path, comment: bool = True) -> Iterable[str]:
     open_fn = get_open_fn(filepath)
 
-    with open_fn(str(filepath), "rt") as f:
+    with open_fn(str(filepath), "rt", encoding="utf-8") as f:
         for item in f:
             item = item.strip("\n")
 
@@ -111,7 +111,7 @@ def text_file_iter(filepath: str | pathlib.Path, comment: bool = True) -> Iterab
 def dump_text(filepath: str | pathlib.Path, text_iter: Iterable[str]):
     open_fn = get_open_fn(filepath)
 
-    with open_fn(str(filepath), "wt") as f:
+    with open_fn(str(filepath), "wt", encoding="utf-8") as f:
         for item in text_iter:
             item = item.strip("\n")
             f.write(item + "\n")
