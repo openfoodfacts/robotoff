@@ -452,7 +452,7 @@ def _update_single_job(batch_job: BatchJob) -> tuple[bool, list[BatchJobItem]]:
 
     :return: True if the job status changed, False otherwise.
     """
-    completed_items = []
+    completed_items: list[BatchJobItem] = []
     if not batch_job.scaleway_batch_id:
         return False, completed_items
 
@@ -515,7 +515,7 @@ def update_batch_job_statuses() -> int:
 
     updated = 0
     for batch_job in jobs:
-        completed_items = []
+        completed_items: list[BatchJobItem] = []
         try:
             updated_status, completed_items = _update_single_job(batch_job)
             if updated_status:
