@@ -11,6 +11,7 @@ from robotoff.insights.annotate import (
     IngredientDetectionAnnotator,
     IngredientSpellcheckAnnotator,
     NutrientExtractionAnnotator,
+    convert_crop_bounding_box,
     rotate_bounding_box,
 )
 from robotoff.models import ProductInsight
@@ -28,6 +29,11 @@ DEFAULT_BARCODE = "3760094310634"
 DEFAULT_SOURCE_IMAGE = "/376/009/431/0634/1.jpg"
 DEFAULT_SERVER_TYPE = ServerType.off
 DEFAULT_PRODUCT_ID = ProductIdentifier(DEFAULT_BARCODE, DEFAULT_SERVER_TYPE)
+
+
+@pytest.mark.parametrize("box", [(0, 0.1, 0, 0.9), (0.1, 1, 0.9, 1)])
+def test_skip_empty_crop_after_clipping(box):
+    assert convert_crop_bounding_box(box, 50, 100, rotate=90) is None
 
 
 class TestNutrientExtractionAnnotator:
