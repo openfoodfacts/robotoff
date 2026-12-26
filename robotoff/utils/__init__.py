@@ -3,7 +3,6 @@ import gzip
 import logging
 import pathlib
 from collections.abc import Callable, Iterable
-from datetime import timezone
 from typing import Any
 
 import orjson
