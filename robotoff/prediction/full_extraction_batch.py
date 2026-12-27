@@ -167,7 +167,7 @@ def create_full_extraction_batch(
     with models.db.atomic():
         batch_job = BatchJob.create(
             status=BatchJobStatus.pending.value,
-            model_name=model,
+            model_name=f"{model}:{LLM_SCHEMA_VERSION}",
             type=BatchJobType.full_extraction.value,
         )
         batch_insert(
@@ -413,7 +413,9 @@ def _fail_pending_items(batch_job: BatchJob) -> None:
             _update_item(item, status=BatchJobStatus.failed)
 
 
-def generate_insights_from_batch_job_items(batch_job_items: list[BatchJobItem]) -> None:
+def generate_insights_from_batch_job_items(
+    batch_job_items: list[BatchJobItem], model_name: str
+) -> None:
     for batch_job_item in batch_job_items:
         ingredient_prediction_data = (
             FoodProductInfoExtractionResponseModel.model_validate(batch_job_item.result)
@@ -437,7 +439,7 @@ def generate_insights_from_batch_job_items(batch_job_items: list[BatchJobItem]) 
                 value=None,
                 automatic_processing=False,
                 predictor="llm",
-                predictor_version=f"{settings.LLM_PRODUCT_EXTRACTION_MODEL}:{LLM_SCHEMA_VERSION}",
+                predictor_version=model_name,
                 data=prediction_data,
                 confidence=None,
                 server_type=server_type,
@@ -505,14 +507,15 @@ def update_batch_job_statuses() -> int:
         BatchJobStatus.cancelling.value,
     ]
 
-    jobs = (
+    jobs = typing.cast(
+        BatchJob,
         BatchJob.select()
         .where(
             (BatchJob.type == BatchJobType.full_extraction.value)
             & (BatchJob.scaleway_batch_id.is_null(False))
             & (BatchJob.status.in_(active_statuses))
         )
-        .iterator()
+        .iterator(),
     )
 
     updated = 0
@@ -527,7 +530,9 @@ def update_batch_job_statuses() -> int:
             logger.exception("failed to poll batch job %s", batch_job.id)
         if completed_items:
             try:
-                generate_insights_from_batch_job_items(completed_items)
+                generate_insights_from_batch_job_items(
+                    completed_items, batch_job.model_name
+                )
             except Exception:
                 logger.exception("error during insight import from LLM batch items")
     return updated

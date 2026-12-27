@@ -1290,7 +1290,12 @@ def launch_full_extraction_batch_job(
 
     # Currently, only off server type is supported
     server_type = ServerType.off
-    with db:
+    with db.connection_context():
+        # We currently only select images that have no associated batch job items.
+        # This is a preliminary implementation that doesn't account:
+        # - failed job items: these are never launched again
+        # - job types other than full_extraction
+        # These limitations will need to be addressed later.
         query = (
             ImageModel.select(ImageModel)
             .join(

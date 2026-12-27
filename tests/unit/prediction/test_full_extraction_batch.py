@@ -107,7 +107,7 @@ class TestCreateFullExtractionBatch:
 
         batch_job_create.assert_called_once_with(
             status=BatchJobStatus.pending.value,
-            model_name="test-model",
+            model_name="test-model:1.0",
             type=BatchJobType.full_extraction.value,
         )
 

@@ -57,7 +57,7 @@ def test_create_full_extraction_batch(peewee_db, mocker):
         job = create_full_extraction_batch([image1, deleted, image2])
 
         assert job.status == BatchJobStatus.validating.value
-        assert job.model_name == "deepseek-v4.1-flash-1214"
+        assert job.model_name == "deepseek-v4.1-flash-1214:1.0"
         assert job.type == BatchJobType.full_extraction.value
         assert str(job.scaleway_batch_id) == _SCALEWAY_BATCH_ID
         assert job.input_file_url == input_file_url

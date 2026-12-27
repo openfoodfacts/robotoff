@@ -1,7 +1,6 @@
 from contextlib import nullcontext
 
 from robotoff.cli.main import init_elasticsearch, launch_full_extraction_batch_job
-from robotoff.types import ServerType
 
 
 def test_init_elasticsearch(mocker):
@@ -28,7 +27,7 @@ def test_launch_full_extraction_batch_job(mocker):
     images_query.limit.return_value = images_query
     images_query.__iter__.return_value = iter([fake_image])
 
-    mocker.patch("robotoff.models.db", nullcontext())
+    mocker.patch("robotoff.models.db.connection_context", return_value=nullcontext())
     mocker.patch("robotoff.models.ImageModel.select", return_value=images_query)
     mocker.patch("robotoff.cli.main.typer.confirm", return_value=True)
     create_batch = mocker.patch(
@@ -36,9 +35,7 @@ def test_launch_full_extraction_batch_job(mocker):
         return_value=mocker.Mock(id=1, scaleway_batch_id="scw-batch-1"),
     )
 
-    launch_full_extraction_batch_job(
-        server_type=ServerType.off, model="test-model", limit=10
-    )
+    launch_full_extraction_batch_job(model="test-model", limit=10)
     images_query.order_by.assert_called_once_with(None)
     images_query.order_by.return_value.limit.assert_called_once_with(10)
     create_batch.assert_called_once()
@@ -53,14 +50,14 @@ def test_launch_full_extraction_batch_job_no_images(mocker):
     images_query.limit.return_value = images_query
     images_query.__iter__.return_value = iter([])
 
-    mocker.patch("robotoff.models.db", nullcontext())
+    mocker.patch("robotoff.models.db.connection_context", return_value=nullcontext())
     mocker.patch("robotoff.models.ImageModel.select", return_value=images_query)
     confirm = mocker.patch("robotoff.cli.main.typer.confirm")
     create_batch = mocker.patch(
         "robotoff.prediction.full_extraction_batch.create_full_extraction_batch"
     )
 
-    launch_full_extraction_batch_job(server_type=ServerType.off)
+    launch_full_extraction_batch_job()
 
     confirm.assert_not_called()
     create_batch.assert_not_called()
