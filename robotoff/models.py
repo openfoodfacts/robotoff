@@ -465,7 +465,6 @@ class BatchJob(BaseModel):
     # Batch id returned by the Scaleway Generative API.
     scaleway_batch_id = peewee.UUIDField(null=True, index=True)
     input_file_url = peewee.TextField(null=True)
-    output_file_url = peewee.TextField(null=True)
 
 
 class BatchJobItem(BaseModel):
@@ -477,7 +476,6 @@ class BatchJobItem(BaseModel):
     image = peewee.ForeignKeyField(
         ImageModel, null=False, backref="batch_items", on_delete="CASCADE"
     )
-    custom_id = peewee.CharField(max_length=255, null=False)
     # One of the values of `BatchJobStatus` in
     # robotoff/prediction/full_extraction_batch.py.
     status = peewee.CharField(max_length=30, null=False)

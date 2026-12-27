@@ -175,8 +175,7 @@ def create_full_extraction_batch(
             (
                 {
                     "batch_job": batch_job.id,
-                    "image": image.id,
-                    "custom_id": str(image.id),
+                    "image_id": image.id,
                     "status": BatchJobStatus.pending.value,
                 }
                 for image in unique_images.values()
@@ -332,7 +331,9 @@ def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
         )
         return []
 
-    pending_custom_ids = {item.custom_id for item in pending_items}
+    # We use the image ID as Scaleway custom ID
+    # The ID only has to be unique within a batch job
+    pending_custom_ids = {str(item.image_id) for item in pending_items}
     lines_by_custom_id: dict[str, dict] = {}
     completed_items = []
     for raw_line in output:
@@ -350,18 +351,19 @@ def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
 
     with models.db.atomic():
         for item in pending_items:
-            line = lines_by_custom_id.get(item.custom_id)
+            item_custom_id = str(item.image_id)
+            line = lines_by_custom_id.get(item_custom_id)
             if line is None:
                 logger.info(
                     "marking item %s of job %s failed (no output line)",
-                    item.custom_id,
+                    item_custom_id,
                     batch_job.id,
                 )
                 _update_item(item, status=BatchJobStatus.failed)
                 continue
             if not _is_successful_line(line):
                 logger.info(
-                    "marking item %s of job %s failed", item.custom_id, batch_job.id
+                    "marking item %s of job %s failed", item_custom_id, batch_job.id
                 )
                 _update_item(item, status=BatchJobStatus.failed)
                 continue
@@ -372,7 +374,7 @@ def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
             except Exception:
                 logger.info(
                     "marking item %s of job %s failed (invalid output)",
-                    item.custom_id,
+                    item_custom_id,
                     batch_job.id,
                 )
                 _update_item(item, status=BatchJobStatus.failed)
@@ -380,7 +382,7 @@ def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
 
             result = _validate_output_body(message_content)
             logger.info(
-                "collecting result for item %s of job %s", item.custom_id, batch_job.id
+                "collecting result for item %s of job %s", item_custom_id, batch_job.id
             )
             success = result is not None
             _update_item(

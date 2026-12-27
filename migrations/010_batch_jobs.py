@@ -20,9 +20,8 @@ def migrate(migrator: Migrator, database: pw.Database, *, fake=False):
         status = pw.CharField(index=True, max_length=30)
         model_name = pw.CharField(max_length=100)
         type = pw.CharField(index=True, max_length=100)
-        scaleway_batch_id = pw.CharField(index=True, max_length=255, null=True)
+        scaleway_batch_id = pw.UUIDField(index=True, null=True)
         input_file_url = pw.TextField(null=True)
-        output_file_url = pw.TextField(null=True)
 
         class Meta:
             table_name = "batch_job"
@@ -42,7 +41,6 @@ def migrate(migrator: Migrator, database: pw.Database, *, fake=False):
             model=migrator.orm["image"],
             on_delete="CASCADE",
         )
-        custom_id = pw.CharField(max_length=255)
         status = pw.CharField(max_length=30)
         result = pw_pext.BinaryJSONField(null=True)
         created_at = pw.DateTimeField()

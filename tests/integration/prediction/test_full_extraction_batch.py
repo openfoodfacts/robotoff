@@ -79,10 +79,6 @@ def test_create_full_extraction_batch(peewee_db, mocker):
         )
         assert len(items) == 2
         assert {item.image_id for item in items} == {image1.id, image2.id}
-        assert {item.custom_id for item in items} == {
-            str(image1.id),
-            str(image2.id),
-        }
         assert all(item.status == BatchJobStatus.pending.value for item in items)
         assert all(item.result is None for item in items)
 
@@ -105,13 +101,11 @@ def test_update_batch_job_statuses_collects_results(peewee_db, mocker):
         item1 = BatchJobItem.create(
             batch_job=job.id,
             image=image1.id,
-            custom_id=str(image1.id),
             status=BatchJobStatus.pending.value,
         )
         item2 = BatchJobItem.create(
             batch_job=job.id,
             image=image2.id,
-            custom_id=str(image2.id),
             status=BatchJobStatus.pending.value,
         )
 

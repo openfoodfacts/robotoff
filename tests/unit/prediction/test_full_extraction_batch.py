@@ -115,7 +115,7 @@ class TestCreateFullExtractionBatch:
         assert batch_insert.call_args.args[0].__name__ == "BatchJobItem"
         items = list(batch_insert.call_args.args[1])
         assert len(items) == 2
-        assert {item["custom_id"] for item in items} == {"1", "2"}
+        assert {item["image_id"] for item in items} == {1, 2}
         assert all(item["status"] == BatchJobStatus.pending.value for item in items)
 
         fake_client.batches.create.assert_called_once_with(
@@ -162,8 +162,7 @@ class TestCreateFullExtractionBatch:
 
         items = list(batch_insert.call_args.args[1])
         assert len(items) == 1
-        assert items[0]["custom_id"] == "1"
-        assert items[0]["image"] == 1
+        assert items[0]["image_id"] == 1
 
     def test_empty_list_raises_value_error(self, mocker):
         mocker.patch(
@@ -291,11 +290,11 @@ def _make_fake_job(mocker, **kwargs):
     return job
 
 
-def _make_fake_item(mocker, custom_id="1", status=None):
+def _make_fake_item(mocker, image_id=1, status=None):
     item = mocker.Mock()
-    item.custom_id = custom_id
     item.status = status or BatchJobStatus.pending.value
     item.result = None
+    item.image_id = image_id
     return item
 
 
@@ -340,8 +339,8 @@ class TestUpdateBatchJobStatuses:
 
     def test_remote_completed_collects_results(self, mocker):
         job = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
-        item1 = _make_fake_item(mocker, "1")
-        item2 = _make_fake_item(mocker, "2")
+        item1 = _make_fake_item(mocker, 1)
+        item2 = _make_fake_item(mocker, 2)
         _, fake_batch = _mock_status_poll(mocker, [job], [item1, item2])
         fake_batch.status = "completed"
 
@@ -394,7 +393,7 @@ class TestUpdateBatchJobStatuses:
 
     def test_remote_failed_marks_items_failed(self, mocker):
         job = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
-        item1 = _make_fake_item(mocker, "1")
+        item1 = _make_fake_item(mocker, 1)
         _, fake_batch = _mock_status_poll(mocker, [job], [item1])
         fake_batch.status = "failed"
 
@@ -491,7 +490,7 @@ class TestCollectResults:
 
     def test_valid_body_string_stores_dump(self, mocker):
         job = self._make_job(mocker)
-        item = _make_fake_item(mocker, "1")
+        item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
         payload = {
             "ingredients": [
@@ -515,7 +514,7 @@ class TestCollectResults:
 
     def test_valid_body_dict_is_handled(self, mocker):
         job = self._make_job(mocker)
-        item = _make_fake_item(mocker, "1")
+        item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
         payload = {
             "ingredients": [
@@ -548,7 +547,7 @@ class TestCollectResults:
 
     def test_error_line_marks_item_failed(self, mocker):
         job = self._make_job(mocker)
-        item = _make_fake_item(mocker, "1")
+        item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
         line = json.dumps({"custom_id": "1", "error": {"message": "boom"}})
         mocker.patch(
@@ -563,7 +562,7 @@ class TestCollectResults:
 
     def test_missing_line_marks_item_failed(self, mocker):
         job = self._make_job(mocker)
-        item = _make_fake_item(mocker, "1")
+        item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
         mocker.patch(
             "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
@@ -577,8 +576,8 @@ class TestCollectResults:
 
     def test_malformed_line_does_not_abort_other_items(self, mocker):
         job = self._make_job(mocker)
-        item1 = _make_fake_item(mocker, "bad")
-        item2 = _make_fake_item(mocker, "good")
+        item1 = _make_fake_item(mocker, 1)
+        item2 = _make_fake_item(mocker, 2)
         self._mock_pending_items(mocker, [item1, item2])
         payload = {
             "ingredients": [
@@ -593,7 +592,7 @@ class TestCollectResults:
         content = "\n".join(
             [
                 "not-json {{{",
-                self._success_line("good", payload),
+                self._success_line(2, payload),
             ]
         )
         mocker.patch(
@@ -603,7 +602,7 @@ class TestCollectResults:
 
         _collect_results(job)
 
-        # The malformed line is skipped; "good" is still collected, "bad" has
+        # The malformed line is skipped; item 2 is still collected, item 1 has
         # no matching line so it is marked failed.
         assert item1.status == BatchJobStatus.failed.value
         assert item2.status == BatchJobStatus.completed.value
@@ -611,7 +610,7 @@ class TestCollectResults:
 
     def test_invalid_body_marks_item_failed(self, mocker):
         job = self._make_job(mocker)
-        item = _make_fake_item(mocker, "1")
+        item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
         line = json.dumps(
             {
