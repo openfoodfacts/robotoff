@@ -1,6 +1,7 @@
 import enum
 import json
 import os
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, BinaryContent, NativeOutput, PromptedOutput
@@ -65,7 +66,11 @@ def get_model_provider(name: str = "scaleway"):
     if not base_url:
         raise ValueError("OPENAI_BASE_URL envvar is required")
 
-    if base_url.startswith("https://openrouter.ai"):
+    parsed_base_url = urlparse(base_url)
+    if (
+        parsed_base_url.scheme == "https"
+        and parsed_base_url.hostname == "openrouter.ai"
+    ):
         return OpenRouterProvider(api_key=settings.OPENAI_API_KEY)
     return OpenAICompatibleProvider(
         name=name, base_url=base_url, api_key=settings.OPENAI_API_KEY
