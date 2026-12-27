@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.86.0](https://github.com/openfoodfacts/robotoff/compare/v1.85.17...v1.86.0) (2026-12-27)
+
+
+### Features
+
+* add llm-powered ingredient extraction ([#2027](https://github.com/openfoodfacts/robotoff/issues/2027)) ([880655a](https://github.com/openfoodfacts/robotoff/commit/880655a603f5b1f4797a0828af91b31acd1cbcad))
+
+
+### Bug Fixes
+
+* fix unit test ([8689d26](https://github.com/openfoodfacts/robotoff/commit/8689d269b547b89336e7effc8c1d69c2017e4808))
+
+
+### Technical
+
+* add required secrets to .env file ([1a5930e](https://github.com/openfoodfacts/robotoff/commit/1a5930e16dd498d8612d3aa8a92cd7cce75537da))
+
 ## [1.85.17](https://github.com/openfoodfacts/robotoff/compare/v1.85.16...v1.85.17) (2026-12-17)
 
 
