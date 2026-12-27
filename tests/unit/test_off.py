@@ -3,7 +3,8 @@ import re
 import pytest
 import requests
 
-from robotoff.off import get_product_type, get_source_from_url
+from robotoff import off
+from robotoff.off import OFFAuthentication, get_product_type, get_source_from_url
 from robotoff.types import ProductIdentifier, ServerType
 
 
@@ -130,3 +131,42 @@ class TestGetProductType:
             get_product_type(
                 ProductIdentifier(barcode=barcode, server_type=ServerType.off)
             )
+
+
+class TestDeleteImage:
+    def test_delete_image_includes_username_password_in_form_data(self, mocker):
+        response = mocker.MagicMock()
+        response.json.return_value = {"status": "ok"}
+        mock_post = mocker.patch.object(off.http_session, "post", return_value=response)
+
+        off.delete_image(
+            ProductIdentifier(barcode="3017620422003", server_type=ServerType.off),
+            "1",
+            OFFAuthentication(username="alice", password="secret"),
+        )
+
+        kwargs = mock_post.call_args.kwargs
+        assert kwargs["cookies"] is None
+        assert kwargs["files"]["user_id"] == (None, "alice")
+        assert kwargs["files"]["password"] == (None, "secret")
+        assert kwargs["files"]["code"] == (None, "3017620422003")
+        assert kwargs["files"]["imgids"] == (None, "1")
+        assert kwargs["files"]["move_to_override"] == (None, "trash")
+
+    def test_delete_image_uses_session_cookie_without_credentials(self, mocker):
+        response = mocker.MagicMock()
+        response.json.return_value = {"status": "ok"}
+        mock_post = mocker.patch.object(off.http_session, "post", return_value=response)
+
+        off.delete_image(
+            ProductIdentifier(barcode="3017620422003", server_type=ServerType.off),
+            "1",
+            OFFAuthentication(
+                username="alice", password="secret", session_cookie="sess-token"
+            ),
+        )
+
+        kwargs = mock_post.call_args.kwargs
+        assert kwargs["cookies"] == {"session": "sess-token"}
+        assert "user_id" not in kwargs["files"]
+        assert "password" not in kwargs["files"]

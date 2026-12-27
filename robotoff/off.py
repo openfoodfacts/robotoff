@@ -737,8 +737,6 @@ def delete_image(
         "action": "process",
         "move_to_override": "trash",
     }
-    form_data = {key: (None, value) for key, value in params.items()}
-
     if auth.session_cookie:
         cookies = {
             "session": auth.session_cookie,
@@ -746,6 +744,8 @@ def delete_image(
     elif auth.username and auth.password:
         params["user_id"] = auth.username
         params["password"] = auth.password
+
+    form_data = {key: (None, value) for key, value in params.items()}
 
     r = http_session.post(
         url,
