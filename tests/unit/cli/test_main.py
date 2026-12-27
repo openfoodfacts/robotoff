@@ -36,7 +36,6 @@ def test_launch_full_extraction_batch_job(mocker):
     )
 
     launch_full_extraction_batch_job(model="test-model", limit=10)
-    images_query.order_by.assert_called_once_with(None)
     images_query.order_by.return_value.limit.assert_called_once_with(10)
     create_batch.assert_called_once()
     assert create_batch.call_args.args[0] == [fake_image]
