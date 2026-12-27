@@ -20,6 +20,9 @@ from robotoff.insights.annotate import annotate
 from robotoff.insights.importer import BrandInsightImporter, is_valid_insight_image
 from robotoff.metrics import ensure_influx_database, save_insight_metrics
 from robotoff.models import Prediction, ProductInsight, db
+from robotoff.prediction.full_extraction_batch import (
+    update_batch_job_statuses,
+)
 from robotoff.products import (
     Product,
     fetch_jsonl_dataset,
@@ -336,6 +339,15 @@ def transform_insight_iter(insights_iter: Iterable[dict]):
         yield insight
 
 
+# This job polls in-flight batch ingredient extraction jobs and collects
+# results for the completed ones.
+def _update_batch_job_statuses():
+    """Poll status of all generative AI batch jobs, update status if needed and
+    collect the results of the completed jobs."""
+    with db.connection_context():
+        update_batch_job_statuses()
+
+
 def exception_listener(event):
     if event.exception:
         capture_exception(event.exception)
@@ -379,18 +391,8 @@ def run():
         hour=19,
         max_instances=1,
     )
-
-    # This job polls in-flight batch ingredient extraction jobs and collects
-    # results for the completed ones.
-    def _update_full_extraction_batch_jobs():
-        from robotoff.prediction.full_extraction_batch import (
-            update_batch_job_statuses,
-        )
-
-        update_batch_job_statuses()
-
     scheduler.add_job(
-        _update_full_extraction_batch_jobs,
+        _update_batch_job_statuses,
         "interval",
         minutes=60,
         max_instances=1,
