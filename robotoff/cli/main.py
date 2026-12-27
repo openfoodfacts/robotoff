@@ -1265,9 +1265,6 @@ def import_batch_job_predictions(batch_dir: str) -> None:
 
 @app.command()
 def launch_full_extraction_batch_job(
-    server_type: ServerType = typer.Option(
-        ServerType.off, help="Server type of the images"
-    ),
     model: str | None = typer.Option(
         None,
         help="LLM model to use for extraction, defaults to "
@@ -1291,6 +1288,8 @@ def launch_full_extraction_batch_job(
 
     logger = get_logger()
 
+    # Currently, only off server type is supported
+    server_type = ServerType.off
     with db:
         query = (
             ImageModel.select(ImageModel)
