@@ -1317,9 +1317,10 @@ def launch_full_extraction_batch_job(
         return
 
     if typer.confirm(f"{len(images)} images are going to be submitted, confirm?"):
-        batch_job = create_full_extraction_batch(
-            images, model=model or settings.LLM_PRODUCT_EXTRACTION_MODEL
-        )
+        with db.connection_context():
+            batch_job = create_full_extraction_batch(
+                images, model=model or settings.LLM_PRODUCT_EXTRACTION_MODEL
+            )
         logger.info(
             "Created batch job %s (%s) for %d images",
             batch_job.id,
