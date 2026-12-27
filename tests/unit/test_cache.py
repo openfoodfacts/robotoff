@@ -3,6 +3,7 @@ import time
 import pytest
 from diskcache import Cache
 
+from robotoff.utils import cache as cache_module
 from robotoff.utils.cache import cache_http_request, disk_cache
 
 
@@ -92,8 +93,10 @@ def test_cache_http_request(clear_disk_cache):
     del disk_cache["test_key_with_expire"]
 
 
-def test_cache_http_request_uses_provided_cache(tmp_path):
-    custom_cache = Cache(tmp_path)
+def test_cache_http_request_uses_provided_cache(tmp_path, monkeypatch):
+    custom_cache = Cache(tmp_path / "custom")
+    global_cache = Cache(tmp_path / "global")
+    monkeypatch.setattr(cache_module, "disk_cache", global_cache)
     calls = 0
 
     def fetch():
@@ -111,6 +114,7 @@ def test_cache_http_request_uses_provided_cache(tmp_path):
         )
         assert calls == 1
         assert custom_cache.get(key) == b"custom bytes"
-        assert disk_cache.get(key) is None
+        assert global_cache.get(key) is None
     finally:
         custom_cache.close()
+        global_cache.close()
