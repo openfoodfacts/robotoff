@@ -16,6 +16,8 @@ from factory_peewee import PeeweeModelFactory
 from robotoff import models
 from robotoff.models import (
     AnnotationVote,
+    BatchJob,
+    BatchJobItem,
     ImageModel,
     ImagePrediction,
     LogoAnnotation,
@@ -167,6 +169,8 @@ def clean_db():
     # remove all models
     for model in (
         AnnotationVote,
+        BatchJobItem,
+        BatchJob,
         LogoAnnotation,
         ImagePrediction,
         ImageModel,

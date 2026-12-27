@@ -12,8 +12,9 @@ from playhouse.postgres_ext import ArrayField, BinaryJSONField
 from playhouse.shortcuts import model_to_dict
 
 from robotoff import settings
-from robotoff.off import generate_image_url
+from robotoff.off import generate_aws_image_url, generate_image_url
 from robotoff.types import ProductIdentifier, ServerType
+from robotoff.utils import utcnow
 
 db = PooledPostgresqlExtDatabase(
     settings.POSTGRES_DB,
@@ -314,6 +315,16 @@ class ImageModel(BaseModel):
         """
         return generate_image_url(self.get_product_id(), Path(self.source_image).stem)
 
+    def get_aws_image_url(self) -> str:
+        """Get the full AWS image URL from the product `barcode`, `server_type`
+        and `source_image` fields.
+
+        :return: the URL of the image stored on AWS S3
+        """
+        return generate_aws_image_url(
+            self.get_product_id(), Path(self.source_image).stem
+        )
+
 
 class ImagePrediction(BaseModel):
     """Table to store computer vision predictions (object detection,
@@ -438,6 +449,41 @@ class LogoConfidenceThreshold(BaseModel):
     threshold = peewee.FloatField(null=False)
 
 
+class BatchJob(BaseModel):
+    """Table to store batch processing jobs submitted to the Scaleway
+    Generative API batch endpoint."""
+
+    created_at = peewee.DateTimeField(default=utcnow)
+    updated_at = peewee.DateTimeField(default=utcnow)
+    # One of the values of `BatchJobStatus` in
+    # robotoff/prediction/full_extraction_batch.py.
+    status = peewee.CharField(max_length=30, index=True)
+    model_name = peewee.CharField(max_length=100)
+    # One of the values of `BatchJobType` in
+    # robotoff/prediction/full_extraction_batch.py.
+    type = peewee.CharField(max_length=100, index=True)
+    # Batch id returned by the Scaleway Generative API.
+    scaleway_batch_id = peewee.UUIDField(null=True, index=True)
+    input_file_url = peewee.TextField(null=True)
+
+
+class BatchJobItem(BaseModel):
+    """Table to store each request of a `BatchJob`."""
+
+    batch_job = peewee.ForeignKeyField(
+        BatchJob, null=False, backref="items", on_delete="CASCADE"
+    )
+    image = peewee.ForeignKeyField(
+        ImageModel, null=False, backref="batch_items", on_delete="CASCADE"
+    )
+    # One of the values of `BatchJobStatus` in
+    # robotoff/prediction/full_extraction_batch.py.
+    status = peewee.CharField(max_length=30, null=False)
+    # The result of the extraction for this item, once collected.
+    result = BinaryJSONField(null=True)
+    created_at = peewee.DateTimeField(default=utcnow)
+
+
 MODELS = [
     Prediction,
     ProductInsight,
@@ -448,4 +494,6 @@ MODELS = [
     ImageEmbedding,
     LogoConfidenceThreshold,
     AnnotationVote,
+    BatchJob,
+    BatchJobItem,
 ]

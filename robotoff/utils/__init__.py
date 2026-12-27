@@ -1,3 +1,4 @@
+import datetime
 import gzip
 import logging
 import pathlib
@@ -15,6 +16,10 @@ from .image import get_image_from_url  # noqa: F401
 from .logger import get_logger  # noqa: F401
 
 logger = logging.getLogger(__name__)
+
+
+def utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
 
 
 def jsonl_iter(jsonl_path: str | pathlib.Path) -> Iterable[JSONType]:

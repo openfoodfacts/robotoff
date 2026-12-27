@@ -436,13 +436,13 @@ class NutrientData(BaseModel):
 
 
 class ImportImageFlag(enum.StrEnum):
-    add_image_fingerprint = "add_image_fingerprint"
-    import_insights_from_image = "import_insights_from_image"
-    extract_ingredients = "extract_ingredients"
-    extract_nutrition = "extract_nutrition"
-    run_logo_object_detection = "run_logo_object_detection"
-    run_nutrition_table_object_detection = "run_nutrition_table_object_detection"
-    predict_category = "predict_category"
+    add_image_fingerprint = enum.auto()
+    import_insights_from_image = enum.auto()
+    extract_ingredients = enum.auto()
+    extract_nutrition = enum.auto()
+    run_logo_object_detection = enum.auto()
+    run_nutrition_table_object_detection = enum.auto()
+    predict_category = enum.auto()
 
 
 class IngredientAnnotateBody(BaseModel):
