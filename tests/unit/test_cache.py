@@ -1,6 +1,7 @@
 import time
 
 import pytest
+from diskcache import Cache
 
 from robotoff.utils.cache import cache_http_request, disk_cache
 
@@ -89,3 +90,27 @@ def test_cache_http_request(clear_disk_cache):
     # Check that the function was called again
     assert CallbackFunctions.get_bytes_with_expire_called is True
     del disk_cache["test_key_with_expire"]
+
+
+def test_cache_http_request_uses_provided_cache(tmp_path):
+    custom_cache = Cache(tmp_path)
+    calls = 0
+
+    def fetch():
+        nonlocal calls
+        calls += 1
+        return FakeRequest(b"custom bytes")
+
+    try:
+        key = "test_custom_cache_key"
+        assert (
+            cache_http_request(key, cache=custom_cache, func=fetch) == b"custom bytes"
+        )
+        assert (
+            cache_http_request(key, cache=custom_cache, func=fetch) == b"custom bytes"
+        )
+        assert calls == 1
+        assert custom_cache.get(key) == b"custom bytes"
+        assert disk_cache.get(key) is None
+    finally:
+        custom_cache.close()

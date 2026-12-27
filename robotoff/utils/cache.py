@@ -44,7 +44,7 @@ def cache_http_request(
             return None
         content_bytes = r.content
         # We store the raw byte content of the response in the cache
-        disk_cache.set(key, r.content, expire=cache_expire, tag=tag)
+        cache.set(key, r.content, expire=cache_expire, tag=tag)
 
     return content_bytes
 
