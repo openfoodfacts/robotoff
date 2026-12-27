@@ -181,6 +181,8 @@ jobs:
 
           # LLM-related envvars
           echo "OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}" >> .env
+          echo "SCALEWAY_ACCESS_KEY=${{ secrets.SCALEWAY_ACCESS_KEY }}" >> .env
+          echo "SCALEWAY_SECRET_KEY=${{ secrets.SCALEWAY_SECRET_KEY }}" >> .env
 
     - name: Create Docker volumes
       uses: appleboy/ssh-action@v1.2.5
