@@ -200,15 +200,17 @@ class UpdateListener(BaseUpdateListener):
             # Only include models that rely on OCR, as these tasks were not launched
             # when the image was uploaded.
             include_flags=[
-                ImportImageFlag.extract_ingredients,
-                ImportImageFlag.extract_nutrition,
-                ImportImageFlag.predict_category,
                 ImportImageFlag.import_insights_from_image,
-                # We extract text from logos, so it requires OCR
                 ImportImageFlag.run_logo_object_detection,
-            ],
-        )
-
+            ] + (
+                [
+                    ImportImageFlag.extract_ingredients,
+                    ImportImageFlag.extract_nutrition,
+                    ImportImageFlag.predict_category,
+                ] 
+                if server_type.is_food()
+                else []
+            ),
 
 @backoff.on_exception(
     backoff.expo,

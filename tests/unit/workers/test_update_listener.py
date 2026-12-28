@@ -261,9 +261,6 @@ class TestUpdateListener:
             == "https://images.openfoodfacts.net/images/products/123/456/789/0123/4.json"
         )
         assert kwargs["include_flags"] == [
-            ImportImageFlag.extract_ingredients,
-            ImportImageFlag.extract_nutrition,
-            ImportImageFlag.predict_category,
             ImportImageFlag.import_insights_from_image,
             ImportImageFlag.run_logo_object_detection,
         ]
