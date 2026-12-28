@@ -430,6 +430,7 @@ def generate_insights_from_batch_job_items(
             prediction_data = {
                 "lang": {"lang": lang},
                 "text": ingredient_list.ingredients,
+                "comment": ingredient_prediction_data.comment,
             }
             prediction = Prediction(
                 barcode=typing.cast(str, image.barcode),
