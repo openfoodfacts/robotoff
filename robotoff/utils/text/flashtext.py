@@ -641,6 +641,7 @@ class KeywordProcessor:
             if reset_current_dict:
                 reset_current_dict = False
                 sequence_start_pos = idx
+                curr_cost = max_cost
         if span_info:
             return keywords_extracted
         return [value[0] for value in keywords_extracted]

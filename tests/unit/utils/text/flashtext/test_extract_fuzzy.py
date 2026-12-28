@@ -186,6 +186,15 @@ class TestExtractFuzzy(unittest.TestCase):
             keywords,
         )
 
+    def test_failed_fuzzy_match_resets_cost(self):
+        keyword_proc = KeywordProcessor()
+        keyword_proc.add_keyword("hello world", "GREETING")
+
+        self.assertEqual(
+            keyword_proc.extract_keywords("hxllo foo helo world", max_cost=1),
+            ["GREETING"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
