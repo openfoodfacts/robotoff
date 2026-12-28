@@ -1963,6 +1963,11 @@ class PackagingImporter(InsightImporter):
                         candidate_node.is_parent_of(ref_node)
                         or candidate_node.id == ref_node.id
                     )
+                elif (
+                    candidate_node.id != ref_node.id
+                    and not candidate_node.is_parent_of(ref_node)
+                ):
+                    return False
 
         # if `candidate_shape_is_parent_of_ref` is True, the candidate shape
         # is the same or is a parent of the reference shape, and is not more

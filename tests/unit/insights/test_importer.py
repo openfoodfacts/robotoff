@@ -1390,6 +1390,18 @@ class TestPackagingImporter:
                 True,
                 True,
             ),
+            (
+                {"shape": "en:bottle", "material": "en:glass"},
+                {"shape": "en:bottle", "material": "en:plastic"},
+                False,
+                False,
+            ),
+            (
+                {"shape": "en:bottle", "recycling": "en:recycle"},
+                {"shape": "en:bottle", "recycling": "en:reuse"},
+                False,
+                False,
+            ),
         ],
     )
     def test_discard_packaging_element(
