@@ -1415,6 +1415,67 @@ class TestPackagingImporter:
         assert to_update == []
         assert to_delete == [pending_plastic]
 
+    def test_get_insight_update_drops_strict_subset_candidates(self):
+        bare_bottle = ProductInsight(
+            source_image="1",
+            data={"element": {"shape": {"value_tag": "en:bottle"}}},
+        )
+        bottle_recycle = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "recycling": {"value_tag": "en:recycle"},
+                }
+            },
+        )
+        bottle_plastic_recycle = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                    "recycling": {"value_tag": "en:recycle"},
+                }
+            },
+        )
+        glass_bottle = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:glass"},
+                }
+            },
+        )
+        # Generic + specific candidates: only specific kept; unrelated glass also kept.
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [bare_bottle, bottle_recycle, bottle_plastic_recycle, glass_bottle], []
+        )
+        assert to_create == [bottle_plastic_recycle, glass_bottle]
+        assert to_update == []
+        assert to_delete == []
+
+        # Generic candidate vs annotated specific reference: generic dropped;
+        # unrelated glass candidate is still created.
+        annotated_plastic = ProductInsight(
+            id="ann-plastic",
+            source_image="1",
+            annotation=1,
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                }
+            },
+        )
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [bare_bottle, glass_bottle], [annotated_plastic]
+        )
+        assert to_create == [glass_bottle]
+        assert to_update == []
+        assert to_delete == []
+
     @pytest.mark.parametrize(
         "candidate_element,ref_element,expected,reverse",
         [

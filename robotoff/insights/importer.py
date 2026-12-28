@@ -1885,6 +1885,45 @@ class PackagingImporter(InsightImporter):
     def get_required_prediction_types(cls) -> set[PredictionType]:
         return {PredictionType.packaging}
 
+    @staticmethod
+    def _element_tag_items(insight: ProductInsight) -> frozenset[tuple[str, str]]:
+        element = insight.data["element"]
+        return frozenset(
+            (prop.value, value_tag)
+            for prop in PackagingElementProperty
+            if (value_tag := (element.get(prop.value) or {}).get("value_tag"))
+            is not None
+        )
+
+    @classmethod
+    def get_insight_update(
+        cls, candidates: list[ProductInsight], reference_insights: list[ProductInsight]
+    ) -> tuple[
+        list[ProductInsight],
+        list[tuple[ProductInsight, ProductInsight]],
+        list[ProductInsight],
+    ]:
+        # Drop candidates strictly less specific than another candidate or an
+        # already-annotated/automatic reference, while keeping exact equality
+        # in is_conflicting_insight() so vote mapping never crosses proposals.
+        candidate_items = [cls._element_tag_items(c) for c in candidates]
+        locked_ref_items = [
+            cls._element_tag_items(r)
+            for r in reference_insights
+            if r.annotation is not None or r.automatic_processing is True
+        ]
+        filtered = [
+            candidate
+            for i, (candidate, items) in enumerate(
+                zip(candidates, candidate_items, strict=True)
+            )
+            if not any(
+                items < other for j, other in enumerate(candidate_items) if j != i
+            )
+            and not any(items < ref_items for ref_items in locked_ref_items)
+        ]
+        return super().get_insight_update(filtered, reference_insights)
+
     @classmethod
     def is_conflicting_insight(
         cls, candidate: ProductInsight, reference: ProductInsight
