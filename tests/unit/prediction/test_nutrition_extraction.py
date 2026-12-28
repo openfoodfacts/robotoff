@@ -379,6 +379,12 @@ class TestAggregateEntities:
     [
         ("525 kcal", "energy_kcal_100g", ("525", "kcal", True)),
         ("525 kj", "energy_kj_100g", ("525", "kj", True)),
+        # Thousands separators are removed for energy in kJ
+        ("1.504 kJ", "energy_kj_100g", ("1504", "kj", True)),
+        ("1 504 kJ", "energy_kj_100g", ("1504", "kj", True)),
+        ("1.504,8 kJ", "energy_kj_100g", ("1504.8", "kj", True)),
+        # but not when the digits aren't a thousands group
+        ("150.4 kJ", "energy_kj_100g", ("150.4", "kj", True)),
         ("25 g", "proteins_serving", ("25", "g", True)),
         # Check that the prefix is correctly detected and formatted
         ("<0.5 g", "salt_serving", ("< 0.5", "g", True)),
