@@ -615,6 +615,8 @@ class KeywordProcessor:
                 )
                 curr_cost -= cost
                 idx += len(next_word) - 1
+                if current_dict is self.keyword_trie_dict:
+                    reset_current_dict = True
             else:
                 # we reset current_dict
                 current_dict = self.keyword_trie_dict

@@ -195,6 +195,18 @@ class TestExtractFuzzy(unittest.TestCase):
             ["GREETING"],
         )
 
+    def test_failed_fuzzy_match_resets_span_start(self):
+        keyword_proc = KeywordProcessor()
+        keyword_proc.add_keyword("hello world")
+        keyword_proc.add_keyword("(food)")
+
+        self.assertEqual(
+            keyword_proc.extract_keywords(
+                "hxllo foo(food)", span_info=True, max_cost=1
+            ),
+            [("(food)", 9, 15)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
