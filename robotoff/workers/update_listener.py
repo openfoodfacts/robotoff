@@ -199,18 +199,21 @@ class UpdateListener(BaseUpdateListener):
             ocr_url=ocr_url,
             # Only include models that rely on OCR, as these tasks were not launched
             # when the image was uploaded.
-            include_flags=[
-                ImportImageFlag.import_insights_from_image,
-                ImportImageFlag.run_logo_object_detection,
-            ] + (
+            include_flags=(
                 [
                     ImportImageFlag.extract_ingredients,
                     ImportImageFlag.extract_nutrition,
                     ImportImageFlag.predict_category,
-                ] 
+                ]
                 if server_type.is_food()
                 else []
-            ),
+            )
+            + [
+                ImportImageFlag.import_insights_from_image,
+                ImportImageFlag.run_logo_object_detection,
+            ],
+        )
+
 
 @backoff.on_exception(
     backoff.expo,

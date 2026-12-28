@@ -1,5 +1,6 @@
 import datetime
 
+import pytest
 from openfoodfacts.redis import OCRReadyEvent, ProductUpdateEvent
 from rq.queue import Queue
 
@@ -36,13 +37,13 @@ def create_product_update_event(
     )
 
 
-def create_ocr_ready_event(image_id: str) -> OCRReadyEvent:
+def create_ocr_ready_event(image_id: str, product_type: str = "food") -> OCRReadyEvent:
     return OCRReadyEvent(
         id="1234567890-0",
         stream=settings.OCR_READY_STREAM_NAME,
         timestamp=datetime.datetime.now(),
         code="1234567890123",
-        product_type="food",
+        product_type=product_type,
         image_id=image_id,
         json_url=f"https://images.openfoodfacts.net/images/products/123/456/789/0123/{image_id}.json",
     )
@@ -224,14 +225,50 @@ class TestUpdateListener:
         )
         assert kwargs["image_id"] == "4"
 
-    def test_update_listener_ocr_ready(self, mocker):
+    @pytest.mark.parametrize(
+        ("product_type", "expected_flags"),
+        [
+            (
+                "food",
+                [
+                    ImportImageFlag.extract_ingredients,
+                    ImportImageFlag.extract_nutrition,
+                    ImportImageFlag.predict_category,
+                    ImportImageFlag.import_insights_from_image,
+                    ImportImageFlag.run_logo_object_detection,
+                ],
+            ),
+            (
+                "beauty",
+                [
+                    ImportImageFlag.import_insights_from_image,
+                    ImportImageFlag.run_logo_object_detection,
+                ],
+            ),
+            (
+                "petfood",
+                [
+                    ImportImageFlag.import_insights_from_image,
+                    ImportImageFlag.run_logo_object_detection,
+                ],
+            ),
+            (
+                "product",
+                [
+                    ImportImageFlag.import_insights_from_image,
+                    ImportImageFlag.run_logo_object_detection,
+                ],
+            ),
+        ],
+    )
+    def test_update_listener_ocr_ready(self, mocker, product_type, expected_flags):
         enqueue_in_job = mocker.patch("robotoff.workers.update_listener.enqueue_in_job")
         enqueue_job = mocker.patch("robotoff.workers.update_listener.enqueue_job")
         update_listener = UpdateListener(
             redis_client=None,
             redis_latest_id_key=REDIS_LATEST_ID_KEY,
         )
-        event = create_ocr_ready_event(image_id="4")
+        event = create_ocr_ready_event(image_id="4", product_type=product_type)
         update_listener.process_ocr_ready(event)
         assert enqueue_job.call_count == 1
         assert enqueue_in_job.call_count == 0
@@ -249,18 +286,14 @@ class TestUpdateListener:
         assert kwargs["func"] == run_import_image_job
         assert isinstance(kwargs["queue"], Queue)
         assert kwargs["job_kwargs"] == {"result_ttl": 0}
-        assert kwargs["product_id"] == ProductIdentifier(
-            event.code, ServerType.from_product_type(event.product_type)
-        )
+        server_type = ServerType.from_product_type(event.product_type)
+        assert kwargs["product_id"] == ProductIdentifier(event.code, server_type)
         assert (
             kwargs["image_url"]
-            == "https://images.openfoodfacts.net/images/products/123/456/789/0123/4.jpg"
+            == f"https://images.{server_type.get_base_domain()}.net/images/products/123/456/789/0123/4.jpg"
         )
         assert (
             kwargs["ocr_url"]
-            == "https://images.openfoodfacts.net/images/products/123/456/789/0123/4.json"
+            == f"https://images.{server_type.get_base_domain()}.net/images/products/123/456/789/0123/4.json"
         )
-        assert kwargs["include_flags"] == [
-            ImportImageFlag.import_insights_from_image,
-            ImportImageFlag.run_logo_object_detection,
-        ]
+        assert kwargs["include_flags"] == expected_flags
