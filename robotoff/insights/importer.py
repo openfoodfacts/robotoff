@@ -1889,10 +1889,15 @@ class PackagingImporter(InsightImporter):
     def is_conflicting_insight(
         cls, candidate: ProductInsight, reference: ProductInsight
     ) -> bool:
-        # Only keep one insight per element (=shape)
-        return candidate.data["element"].get("shape", {}).get(
-            "value_tag"
-        ) == reference.data["element"].get("shape", {}).get("value_tag")
+        # Compare the full packaging element so pending votes and annotations
+        # only attach to the same proposal (shape, material, recycling).
+        candidate_element = candidate.data["element"]
+        reference_element = reference.data["element"]
+        return all(
+            (candidate_element.get(prop.value) or {}).get("value_tag")
+            == (reference_element.get(prop.value) or {}).get("value_tag")
+            for prop in PackagingElementProperty
+        )
 
     @staticmethod
     def discard_packaging_element(

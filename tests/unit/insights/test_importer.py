@@ -1343,6 +1343,78 @@ class TestStoreInsightImporter:
 
 
 class TestPackagingImporter:
+    def test_is_conflicting_insight(self):
+        plastic_bottle = ProductInsight(
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                }
+            }
+        )
+        same_plastic_bottle = ProductInsight(
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                }
+            }
+        )
+        glass_bottle = ProductInsight(
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:glass"},
+                }
+            }
+        )
+        recycled_plastic_bottle = ProductInsight(
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                    "recycling": {"value_tag": "en:recycle"},
+                }
+            }
+        )
+        assert PackagingImporter.is_conflicting_insight(
+            plastic_bottle, same_plastic_bottle
+        )
+        assert not PackagingImporter.is_conflicting_insight(
+            glass_bottle, plastic_bottle
+        )
+        assert not PackagingImporter.is_conflicting_insight(
+            recycled_plastic_bottle, plastic_bottle
+        )
+
+    def test_get_insight_update_does_not_reuse_insight_for_different_material(self):
+        pending_plastic = ProductInsight(
+            id="plastic-id",
+            source_image="1",
+            annotation=None,
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                }
+            },
+        )
+        glass_candidate = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:glass"},
+                }
+            },
+        )
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [glass_candidate], [pending_plastic]
+        )
+        assert to_create == [glass_candidate]
+        assert to_update == []
+        assert to_delete == [pending_plastic]
+
     @pytest.mark.parametrize(
         "candidate_element,ref_element,expected,reverse",
         [
