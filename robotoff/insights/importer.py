@@ -1900,9 +1900,28 @@ class PackagingImporter(InsightImporter):
         other: dict[str, str | None],
         taxonomies: dict[str, Taxonomy],
     ) -> bool:
-        return cls.discard_packaging_element(
-            candidate, other, taxonomies
-        ) and not cls.discard_packaging_element(other, candidate, taxonomies)
+        strict = False
+        for prop, taxonomy_type in (
+            (PackagingElementProperty.shape, TaxonomyType.packaging_shape),
+            (PackagingElementProperty.material, TaxonomyType.packaging_material),
+            (PackagingElementProperty.recycling, TaxonomyType.packaging_recycling),
+        ):
+            tag, other_tag = candidate[prop.value], other[prop.value]
+            if tag == other_tag:
+                continue
+            if tag is not None:
+                if other_tag is None:
+                    return False
+                node = taxonomies[taxonomy_type.name][tag]
+                other_node = taxonomies[taxonomy_type.name][other_tag]
+                if (
+                    node is None
+                    or other_node is None
+                    or not node.is_parent_of(other_node)
+                ):
+                    return False
+            strict = True
+        return strict
 
     @classmethod
     def get_insight_update(

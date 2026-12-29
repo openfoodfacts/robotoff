@@ -1552,6 +1552,33 @@ class TestPackagingImporter:
         assert to_update == []
         assert to_delete == []
 
+        # Unknown taxonomy tags (same shape and unrelated shape) are never
+        # treated as less specific than known-tag candidates.
+        unknown_bottle = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:unknown-material-for-test"},
+                }
+            },
+        )
+        unknown_tray = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:tray"},
+                    "material": {"value_tag": "en:unknown-material-for-test"},
+                }
+            },
+        )
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [plastic_bottle, unknown_bottle, unknown_tray], []
+        )
+        assert to_create == [plastic_bottle, unknown_bottle, unknown_tray]
+        assert to_update == []
+        assert to_delete == []
+
     @pytest.mark.parametrize(
         "candidate_element,ref_element,expected,reverse",
         [
