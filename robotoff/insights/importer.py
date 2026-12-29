@@ -1886,14 +1886,23 @@ class PackagingImporter(InsightImporter):
         return {PredictionType.packaging}
 
     @staticmethod
-    def _element_tag_items(insight: ProductInsight) -> frozenset[tuple[str, str]]:
+    def _element_tag_map(insight: ProductInsight) -> dict[str, str | None]:
         element = insight.data["element"]
-        return frozenset(
-            (prop.value, value_tag)
+        return {
+            prop.value: (element.get(prop.value) or {}).get("value_tag")
             for prop in PackagingElementProperty
-            if (value_tag := (element.get(prop.value) or {}).get("value_tag"))
-            is not None
-        )
+        }
+
+    @classmethod
+    def _is_strictly_less_specific(
+        cls,
+        candidate: dict[str, str | None],
+        other: dict[str, str | None],
+        taxonomies: dict[str, Taxonomy],
+    ) -> bool:
+        return cls.discard_packaging_element(
+            candidate, other, taxonomies
+        ) and not cls.discard_packaging_element(other, candidate, taxonomies)
 
     @classmethod
     def get_insight_update(
@@ -1904,24 +1913,41 @@ class PackagingImporter(InsightImporter):
         list[ProductInsight],
     ]:
         # Drop candidates strictly less specific than another candidate or an
-        # already-annotated/automatic reference, while keeping exact equality
-        # in is_conflicting_insight() so vote mapping never crosses proposals.
-        candidate_items = [cls._element_tag_items(c) for c in candidates]
-        locked_ref_items = [
-            cls._element_tag_items(r)
+        # already-annotated/automatic reference (including taxonomy ancestry
+        # such as plastic vs PET), while keeping exact equality in
+        # is_conflicting_insight() so vote mapping never crosses proposals.
+        locked_ref_elements = [
+            cls._element_tag_map(r)
             for r in reference_insights
             if r.annotation is not None or r.automatic_processing is True
         ]
-        filtered = [
-            candidate
-            for i, (candidate, items) in enumerate(
-                zip(candidates, candidate_items, strict=True)
-            )
-            if not any(
-                items < other for j, other in enumerate(candidate_items) if j != i
-            )
-            and not any(items < ref_items for ref_items in locked_ref_items)
-        ]
+        if candidates and (len(candidates) > 1 or locked_ref_elements):
+            taxonomies = {
+                name: get_taxonomy(name)
+                for name in (
+                    TaxonomyType.packaging_shape.name,
+                    TaxonomyType.packaging_material.name,
+                    TaxonomyType.packaging_recycling.name,
+                )
+            }
+            candidate_elements = [cls._element_tag_map(c) for c in candidates]
+            filtered = [
+                candidate
+                for i, (candidate, elem) in enumerate(
+                    zip(candidates, candidate_elements, strict=True)
+                )
+                if not any(
+                    cls._is_strictly_less_specific(elem, other, taxonomies)
+                    for j, other in enumerate(candidate_elements)
+                    if j != i
+                )
+                and not any(
+                    cls._is_strictly_less_specific(elem, ref_elem, taxonomies)
+                    for ref_elem in locked_ref_elements
+                )
+            ]
+        else:
+            filtered = candidates
         return super().get_insight_update(filtered, reference_insights)
 
     @classmethod

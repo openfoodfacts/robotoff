@@ -1387,7 +1387,13 @@ class TestPackagingImporter:
             recycled_plastic_bottle, plastic_bottle
         )
 
-    def test_get_insight_update_does_not_reuse_insight_for_different_material(self):
+    def test_get_insight_update_does_not_reuse_insight_for_different_material(
+        self, mocker
+    ):
+        mocker.patch(
+            "robotoff.insights.importer.get_taxonomy",
+            side_effect=lambda name: get_taxonomy(name, offline=True),
+        )
         pending_plastic = ProductInsight(
             id="plastic-id",
             source_image="1",
@@ -1415,7 +1421,11 @@ class TestPackagingImporter:
         assert to_update == []
         assert to_delete == [pending_plastic]
 
-    def test_get_insight_update_drops_strict_subset_candidates(self):
+    def test_get_insight_update_drops_strict_subset_candidates(self, mocker):
+        mocker.patch(
+            "robotoff.insights.importer.get_taxonomy",
+            side_effect=lambda name: get_taxonomy(name, offline=True),
+        )
         bare_bottle = ProductInsight(
             source_image="1",
             data={"element": {"shape": {"value_tag": "en:bottle"}}},
@@ -1456,6 +1466,53 @@ class TestPackagingImporter:
         assert to_update == []
         assert to_delete == []
 
+        # Taxonomy ancestry: plastic is a parent of LDPE, so keep LDPE and glass.
+        ldpe_bottle = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:ldpe-low-density-polyethylene"},
+                }
+            },
+        )
+        plastic_bottle = ProductInsight(
+            source_image="1",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:plastic"},
+                }
+            },
+        )
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [plastic_bottle, ldpe_bottle, glass_bottle], []
+        )
+        assert to_create == [ldpe_bottle, glass_bottle]
+        assert to_update == []
+        assert to_delete == []
+
+        # Duplicate more-specific candidates do not eliminate each other.
+        ldpe_bottle_dup = ProductInsight(
+            source_image="2",
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:ldpe-low-density-polyethylene"},
+                }
+            },
+        )
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [plastic_bottle, ldpe_bottle, ldpe_bottle_dup], []
+        )
+        assert len(to_create) == 1
+        assert (
+            to_create[0].data["element"]["material"]["value_tag"]
+            == "en:ldpe-low-density-polyethylene"
+        )
+        assert to_update == []
+        assert to_delete == []
+
         # Generic candidate vs annotated specific reference: generic dropped;
         # unrelated glass candidate is still created.
         annotated_plastic = ProductInsight(
@@ -1471,6 +1528,25 @@ class TestPackagingImporter:
         )
         to_create, to_update, to_delete = PackagingImporter.get_insight_update(
             [bare_bottle, glass_bottle], [annotated_plastic]
+        )
+        assert to_create == [glass_bottle]
+        assert to_update == []
+        assert to_delete == []
+
+        # Annotated descendant reference drops less-specific ancestor candidate.
+        annotated_ldpe = ProductInsight(
+            id="ann-ldpe",
+            source_image="1",
+            annotation=1,
+            data={
+                "element": {
+                    "shape": {"value_tag": "en:bottle"},
+                    "material": {"value_tag": "en:ldpe-low-density-polyethylene"},
+                }
+            },
+        )
+        to_create, to_update, to_delete = PackagingImporter.get_insight_update(
+            [plastic_bottle, glass_bottle], [annotated_ldpe]
         )
         assert to_create == [glass_bottle]
         assert to_update == []
