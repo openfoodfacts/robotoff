@@ -1638,6 +1638,21 @@ class TestPackagingImporter:
                 False,
                 False,
             ),
+            # a candidate tag missing from the taxonomy discards the candidate
+            # when the reference has a value for that property
+            (
+                {"shape": "en:bottle", "material": "en:unknown-material"},
+                {"shape": "en:bottle", "material": "en:plastic"},
+                True,
+                False,
+            ),
+            # a reference tag missing from the taxonomy keeps the candidate
+            (
+                {"shape": "en:bottle", "material": "en:plastic"},
+                {"shape": "en:bottle", "material": "en:unknown-material"},
+                False,
+                False,
+            ),
         ],
     )
     def test_discard_packaging_element(
