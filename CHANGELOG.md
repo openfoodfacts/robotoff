@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.87.0](https://github.com/openfoodfacts/robotoff/compare/v1.86.0...v1.87.0) (2026-12-31)
+
+
+### Features
+
+* improve llm extraction process ([#2039](https://github.com/openfoodfacts/robotoff/issues/2039)) ([993d389](https://github.com/openfoodfacts/robotoff/commit/993d3895131452e37c644c49b9ed23448c99230c))
+
 ## [1.86.0](https://github.com/openfoodfacts/robotoff/compare/v1.85.17...v1.86.0) (2026-12-27)
 
 
