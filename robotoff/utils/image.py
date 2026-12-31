@@ -152,9 +152,21 @@ def convert_bounding_box_absolute_to_relative_from_images(
         )
         return None
 
-    size = images[image_id]["sizes"]["full"]
+    try:
+        size = images[image_id]["sizes"]["full"]
+        width, height = size["w"], size["h"]
+    except (KeyError, TypeError):
+        logger.info("Missing full image dimensions for image %s", image_id)
+        return None
+
+    if not (
+        isinstance(width, int) and width > 0 and isinstance(height, int) and height > 0
+    ):
+        logger.info("Invalid full image dimensions for image %s", image_id)
+        return None
+
     return convert_bounding_box_absolute_to_relative(
-        bounding_box_absolute, size["w"], size["h"]
+        bounding_box_absolute, width, height
     )
 
 

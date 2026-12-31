@@ -7,6 +7,7 @@ import pytest
 from robotoff.utils.download import AssetLoadingException
 from robotoff.utils.image import (
     convert_bounding_box_absolute_to_relative,
+    convert_bounding_box_absolute_to_relative_from_images,
     get_image_from_url,
 )
 
@@ -36,6 +37,26 @@ from robotoff.utils.image import (
 def test_convert_bounding_box_absolute_to_relative(bbox, width, height, expected):
     result = convert_bounding_box_absolute_to_relative(bbox, width, height)
     assert pytest.approx(result) == expected
+
+
+@pytest.mark.parametrize(
+    "image,expected",
+    [
+        ({}, None),
+        ({"sizes": {}}, None),
+        ({"sizes": {"full": None}}, None),
+        ({"sizes": {"full": {"w": None, "h": 100}}}, None),
+        ({"sizes": {"full": {"w": 200}}}, None),
+        ({"sizes": {"full": {"w": 0, "h": 100}}}, None),
+        ({"sizes": {"full": {"w": 200, "h": -1}}}, None),
+        ({"sizes": {"full": {"w": 200, "h": 100}}}, (0.1, 0.1, 0.5, 0.3)),
+    ],
+)
+def test_convert_bounding_box_from_image_sizes(image, expected):
+    result = convert_bounding_box_absolute_to_relative_from_images(
+        (10, 20, 50, 60), {"1": image}, "/products/123/1.jpg"
+    )
+    assert result == expected
 
 
 class TestGetImageFromURL:
