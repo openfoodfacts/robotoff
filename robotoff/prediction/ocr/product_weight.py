@@ -54,7 +54,7 @@ def is_valid_weight(weight_value: str) -> bool:
 
 
 def is_extreme_weight(
-    normalized_value: float, unit: str, count: int | None = None
+    normalized_value: float, unit: str, count: int | str | None = None
 ) -> bool:
     """Return True if the weight is extreme, i.e is likely wrongly detected.
 
@@ -65,16 +65,14 @@ def is_extreme_weight(
     :param count: the number of items in the pack, if any
     :return: True if the weight is extreme, False otherwise
     """
-    try:
-        too_many_items = count is not None and int(count) > 20
-    except ValueError:
-        # int() refuses a count with more than 4300 digits
-        too_many_items = True
-
-    if too_many_items:
-        # More than 20 items in a pack is quite unlikely for
-        # a consumer product
-        return True
+    if count is not None:
+        try:
+            # A consumer pack must contain at least one item and rarely exceeds 20.
+            if not 1 <= int(count) <= 20:
+                return True
+        except ValueError:
+            # int() refuses a count with more than 4300 digits
+            return True
 
     if unit == "g":
         # weights above 10 kg

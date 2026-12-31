@@ -110,6 +110,9 @@ def test_find_product_weight_huge_and_valid_value(text: str):
         (3, "ml", None, True),
         (10, "g", None, True),
         (2, "g", None, True),
+        (200, "g", 0, True),
+        (200, "g", 1, False),
+        (200, "g", 20, False),
         (200, "g", 21, True),
         (200, "g", "10", False),
         # too many digits for int()
@@ -203,6 +206,8 @@ def test_is_suspicious_weight(value: float, unit: str, expected: bool):
                 ),
             ],
         ),
+        ("0 x 250 g", []),
+        ("00 x 250 g", []),
         # Extreme weight should not trigger a prediction
         (
             "50 x 50kg",
