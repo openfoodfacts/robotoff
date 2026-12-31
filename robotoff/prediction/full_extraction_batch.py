@@ -18,7 +18,9 @@ from urllib.parse import urlsplit
 
 import orjson
 from openai import OpenAI
+from openai.types.chat import ChatCompletion
 from openfoodfacts.types import JSONType
+from pydantic import BaseModel
 
 from robotoff import models, settings
 from robotoff.insights.importer import import_insights
@@ -51,7 +53,6 @@ class BatchJobStatus(enum.StrEnum):
     cancelling = enum.auto()
     cancelled = enum.auto()
     expired = enum.auto()
-    invalid_schema = enum.auto()
 
 
 class BatchJobType(enum.StrEnum):
@@ -260,6 +261,7 @@ def _update_item(
     *,
     status: BatchJobStatus,
     result: JSONType | None = None,
+    fail_reason: str | None = None,
 ) -> None:
     """Update a `BatchJobItem` status (and optional result).
 
@@ -269,15 +271,9 @@ def _update_item(
     batch_job_item.status = status.value  # type: ignore
     if result is not None:
         batch_job_item.result = result  # type: ignore
+    if fail_reason is not None:
+        batch_job_item.fail_reason = fail_reason  # type: ignore
     batch_job_item.save()
-
-
-def _is_successful_line(line: dict) -> bool:
-    """Return whether a decoded output line represents a successful response."""
-    if line.get("error"):
-        return False
-    response = line.get("response") or {}
-    return response.get("status_code") == 200
 
 
 def _validate_output_body(body: Any) -> JSONType | None:
@@ -293,6 +289,18 @@ def _validate_output_body(body: Any) -> JSONType | None:
         logger.exception("failed to validate batch output body")
         return None
     return validated.model_dump()
+
+
+class ScalewayBatchSingleResponse(BaseModel):
+    request_id: uuid.UUID
+    status_code: int
+    body: ChatCompletion
+
+
+class ScalewayBatchResponse(BaseModel):
+    id: uuid.UUID
+    custom_id: str
+    response: ScalewayBatchSingleResponse
 
 
 def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
@@ -359,37 +367,46 @@ def _collect_results(batch_job: BatchJob) -> list[BatchJobItem]:
                     item_custom_id,
                     batch_job.id,
                 )
-                _update_item(item, status=BatchJobStatus.failed)
-                continue
-            if not _is_successful_line(line):
-                logger.info(
-                    "marking item %s of job %s failed", item_custom_id, batch_job.id
+                _update_item(
+                    item, status=BatchJobStatus.failed, fail_reason="no_successful_line"
                 )
-                _update_item(item, status=BatchJobStatus.failed)
                 continue
             try:
-                message_content = line["response"]["body"]["choices"][0]["message"][
-                    "content"
-                ]
+                scaleway_batch_response = ScalewayBatchResponse.model_validate(line)
             except Exception:
-                logger.info(
+                logger.exception(
                     "marking item %s of job %s failed (invalid output)",
                     item_custom_id,
                     batch_job.id,
                 )
-                _update_item(item, status=BatchJobStatus.failed)
+                _update_item(
+                    item,
+                    status=BatchJobStatus.failed,
+                    fail_reason="invalid_scaleway_schema",
+                )
                 continue
-
-            result = _validate_output_body(message_content)
+            choice = scaleway_batch_response.response.body.choices[0]
+            if choice.finish_reason == "length":
+                logger.info(
+                    "marking item %s of job %s failed (finish_reason=length)",
+                    item_custom_id,
+                    batch_job.id,
+                )
+                _update_item(
+                    item, status=BatchJobStatus.failed, fail_reason="max_length"
+                )
+                continue
+            result = _validate_output_body(choice.message.content)
             logger.info(
                 "collecting result for item %s of job %s", item_custom_id, batch_job.id
             )
             success = result is not None
+            status = BatchJobStatus.completed if success else BatchJobStatus.failed
+            fail_reason = None if success else "invalid_output_schema"
             _update_item(
                 item,
-                status=BatchJobStatus.completed
-                if success
-                else BatchJobStatus.invalid_schema,
+                status=status,
+                fail_reason=fail_reason,
                 result=result,
             )
             if success:
@@ -430,6 +447,7 @@ def generate_insights_from_batch_job_items(
             prediction_data = {
                 "lang": {"lang": lang},
                 "text": ingredient_list.ingredients,
+                "comment": ingredient_prediction_data.comment,
             }
             prediction = Prediction(
                 barcode=typing.cast(str, image.barcode),

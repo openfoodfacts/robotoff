@@ -479,6 +479,7 @@ class BatchJobItem(BaseModel):
     # One of the values of `BatchJobStatus` in
     # robotoff/prediction/full_extraction_batch.py.
     status = peewee.CharField(max_length=30, null=False)
+    fail_reason = peewee.CharField(max_length=30, null=True)
     # The result of the extraction for this item, once collected.
     result = BinaryJSONField(null=True)
     created_at = peewee.DateTimeField(default=utcnow)

@@ -27,6 +27,39 @@ class FakeImage:
         return f"https://images.example/products/{self.id}/1.jpg"
 
 
+def _completion_body(content, *, finish_reason="stop"):
+    """Return a valid `ChatCompletion` body with the given message content."""
+    return {
+        "id": "chatcmpl-abc123",
+        "object": "chat.completion",
+        "created": 1700000000,
+        "model": "test-model",
+        "choices": [
+            {
+                "finish_reason": finish_reason,
+                "index": 0,
+                "message": {"role": "assistant", "content": content},
+            }
+        ],
+    }
+
+
+def _output_line(custom_id, body, *, status_code=200, **extra):
+    """Return a full Scaleway batch output line for a custom_id."""
+    return json.dumps(
+        {
+            "id": "9f1a9b0a-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+            "custom_id": custom_id,
+            "response": {
+                "request_id": "3e8fe11d-ec2b-4f3f-9e9c-1a2b3c4d5e6f",
+                "status_code": status_code,
+                "body": body,
+            },
+            **extra,
+        }
+    )
+
+
 class TestBuildIngredientExtractionRequest:
     image_url = (
         "https://images.openfoodfacts.org/images/products/884/744/567/1080/1.jpg"
@@ -294,6 +327,7 @@ def _make_fake_item(mocker, image_id=1, status=None):
     item = mocker.Mock()
     item.status = status or BatchJobStatus.pending.value
     item.result = None
+    item.fail_reason = None
     item.image_id = image_id
     return item
 
@@ -356,24 +390,13 @@ class TestUpdateBatchJobStatuses:
         }
         output_lines = "\n".join(
             [
-                json.dumps(
-                    {
-                        "custom_id": "1",
-                        "response": {
-                            "status_code": 200,
-                            "body": {
-                                "choices": [
-                                    {"message": {"content": json.dumps(payload)}}
-                                ]
-                            },
-                        },
-                    }
-                ),
-                json.dumps(
-                    {
-                        "custom_id": "2",
-                        "response": {"status_code": 500, "body": None},
-                    }
+                _output_line("1", _completion_body(json.dumps(payload))),
+                # We're not supposed to have errors in this file, so it's
+                # a `invalid_scaleway_schema`
+                _output_line(
+                    "2",
+                    None,
+                    status_code=500,
                 ),
             ]
         )
@@ -388,8 +411,10 @@ class TestUpdateBatchJobStatuses:
         job.save.assert_called()
         assert item1.status == BatchJobStatus.completed.value
         assert item1.result["ingredients"][0]["language"] == "en"
+        assert item1.fail_reason is None
         assert item2.status == BatchJobStatus.failed.value
         assert item2.result is None
+        assert item2.fail_reason == "invalid_scaleway_schema"
 
     def test_remote_failed_marks_items_failed(self, mocker):
         job = _make_fake_job(mocker, status=BatchJobStatus.in_progress.value)
@@ -478,15 +503,7 @@ class TestCollectResults:
 
     @staticmethod
     def _success_line(custom_id, body):
-        return json.dumps(
-            {
-                "custom_id": custom_id,
-                "response": {
-                    "status_code": 200,
-                    "body": {"choices": [{"message": {"content": json.dumps(body)}}]},
-                },
-            }
-        )
+        return _output_line(custom_id, _completion_body(json.dumps(body)))
 
     def test_valid_body_string_stores_dump(self, mocker):
         job = self._make_job(mocker)
@@ -511,44 +528,14 @@ class TestCollectResults:
 
         assert item.status == BatchJobStatus.completed.value
         assert item.result == {"ingredients": payload["ingredients"], "comment": None}
-
-    def test_valid_body_dict_is_handled(self, mocker):
-        job = self._make_job(mocker)
-        item = _make_fake_item(mocker, 1)
-        self._mock_pending_items(mocker, [item])
-        payload = {
-            "ingredients": [
-                {
-                    "language": "en",
-                    "ingredients": "water",
-                    "not_fully_readable": False,
-                }
-            ],
-            "comment": None,
-        }
-        line = json.dumps(
-            {
-                "custom_id": "1",
-                "response": {
-                    "status_code": 200,
-                    "body": {"choices": [{"message": {"content": payload}}]},
-                },
-            }
-        )
-        mocker.patch(
-            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
-            return_value=io.BytesIO(line.encode()),
-        )
-
-        _collect_results(job)
-
-        assert item.status == BatchJobStatus.completed.value
-        assert item.result == {"ingredients": payload["ingredients"], "comment": None}
+        assert item.fail_reason is None
 
     def test_error_line_marks_item_failed(self, mocker):
         job = self._make_job(mocker)
         item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
+        # The `error` field is not part of the Scaleway response schema, so the
+        # line fails schema validation and the item is marked failed.
         line = json.dumps({"custom_id": "1", "error": {"message": "boom"}})
         mocker.patch(
             "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
@@ -559,6 +546,7 @@ class TestCollectResults:
 
         assert item.status == BatchJobStatus.failed.value
         assert item.result is None
+        assert item.fail_reason == "invalid_scaleway_schema"
 
     def test_missing_line_marks_item_failed(self, mocker):
         job = self._make_job(mocker)
@@ -573,6 +561,7 @@ class TestCollectResults:
 
         assert item.status == BatchJobStatus.failed.value
         assert item.result is None
+        assert item.fail_reason == "no_successful_line"
 
     def test_malformed_line_does_not_abort_other_items(self, mocker):
         job = self._make_job(mocker)
@@ -592,7 +581,7 @@ class TestCollectResults:
         content = "\n".join(
             [
                 "not-json {{{",
-                self._success_line(2, payload),
+                self._success_line("2", payload),
             ]
         )
         mocker.patch(
@@ -605,6 +594,7 @@ class TestCollectResults:
         # The malformed line is skipped; item 2 is still collected, item 1 has
         # no matching line so it is marked failed.
         assert item1.status == BatchJobStatus.failed.value
+        assert item1.fail_reason == "no_successful_line"
         assert item2.status == BatchJobStatus.completed.value
         assert item2.result["ingredients"][0]["ingredients"] == "water"
 
@@ -612,10 +602,12 @@ class TestCollectResults:
         job = self._make_job(mocker)
         item = _make_fake_item(mocker, 1)
         self._mock_pending_items(mocker, [item])
+        # The response body is a plain string, not a `ChatCompletion`: it fails
+        # the Scaleway response schema validation.
         line = json.dumps(
             {
                 "custom_id": "1",
-                "response": {"status_code": 200, "body": "not-valid-json-for-model"},
+                "response": {"status_code": 200, "body": "not-a-completion"},
             }
         )
         mocker.patch(
@@ -627,3 +619,53 @@ class TestCollectResults:
 
         assert item.status == BatchJobStatus.failed.value
         assert item.result is None
+        assert item.fail_reason == "invalid_scaleway_schema"
+
+    def test_invalid_output_body_marks_item_failed(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, 1)
+        self._mock_pending_items(mocker, [item])
+        # The line is a valid `ChatCompletion`, but its content cannot be parsed
+        # by the extraction output model: marked failed with the output schema
+        # reason.
+        line = _output_line(
+            "1", _completion_body("this is not valid JSON for the output model")
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(line.encode()),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.failed.value
+        assert item.result is None
+        assert item.fail_reason == "invalid_output_schema"
+
+    def test_finish_reason_length_marks_item_failed(self, mocker):
+        job = self._make_job(mocker)
+        item = _make_fake_item(mocker, 1)
+        self._mock_pending_items(mocker, [item])
+        payload = {
+            "ingredients": [
+                {
+                    "language": "en",
+                    "ingredients": "water",
+                    "not_fully_readable": False,
+                }
+            ],
+            "comment": None,
+        }
+        line = _output_line(
+            "1", _completion_body(json.dumps(payload), finish_reason="length")
+        )
+        mocker.patch(
+            "robotoff.prediction.full_extraction_batch.download_file_from_scaleway",
+            return_value=io.BytesIO(line.encode()),
+        )
+
+        _collect_results(job)
+
+        assert item.status == BatchJobStatus.failed.value
+        assert item.result is None
+        assert item.fail_reason == "max_length"
