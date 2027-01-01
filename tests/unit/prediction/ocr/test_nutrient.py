@@ -26,6 +26,25 @@ from robotoff.types import JSONType
             "acides gras saturés 3.8g waarvan verzadigde",
             {"saturated_fat": [{"languages": ["fr"]}, {"languages": ["nl"]}]},
         ),
+        # Regression tests for #1417 (also covers the regex-boundary fix
+        # in generate_nutrient_mention_regex): pt vocabulary for fat/sugar
+        # was missing or mistagged as es; fiber cases check that pt- and
+        # es-specific suffixes resolve to their own language while the
+        # bare shared word ("fibra") still resolves to both.
+        ("Gorduras 5g", {"fat": [{"languages": ["pt"]}]}),
+        ("Açúcares 10g", {"sugar": [{"languages": ["pt"]}]}),
+        ("Fibra alimentar 2.5g", {"fiber": [{"languages": ["pt"]}]}),
+        ("Fibra 2.5g", {"fiber": [{"languages": ["es", "pt"]}]}),
+        ("Fibra alimentaria 2.5g", {"fiber": [{"languages": ["es"]}]}),
+        ("Glucides 25g", {"carbohydrate": [{"languages": ["fr"]}]}),
+        ("dont saturées 2g", {"saturated_fat": [{"languages": ["fr"]}]}),
+        (
+            "Gorduras saturadas 1g",
+            {
+                "fat": [{"languages": ["pt"]}],
+                "saturated_fat": [{"languages": ["pt"]}],
+            },
+        ),
     ],
 )
 def test_find_nutrient_mentions(text: str, nutrients: dict[str, list[JSONType]]):
