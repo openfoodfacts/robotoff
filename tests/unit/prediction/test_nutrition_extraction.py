@@ -435,6 +435,45 @@ class TestAggregateEntities:
         ("< 0.8", "fat_100g", ("< 0.8", None, True)),
         ("<O g", "sugars_100g", ("< 0", "g", True)),
         ("< O", "fat_100g", ("< 0", None, True)),
+        # Issue #2045: do not match 'o'/'O' inside ordinary nutrient names as OCR zero
+        ("Iron 0.7 mg", "iron_serving", ("0.7", "mg", True)),
+        ("sodium 0.5 g", "sodium_100g", ("0.5", "g", True)),
+        ("protein 12 g", "proteins_100g", ("12", "g", True)),
+        ("Calories 250 kcal", "energy_kcal_100g", ("250", "kcal", True)),
+        ("Karbohydrat8,6 g", "carbohydrates_100g", ("8.6", "g", True)),
+        ("PROTÉINES1.8G", "proteins_100g", ("1.8", "g", True)),
+        ("PROTEINES6.42 g", "proteins_100g", ("6.42", "g", True)),
+        ("Oats 12 g", "carbohydrates_100g", ("12", "g", True)),
+        # Real dataset OCR-zero decimal examples (openfoodfacts/nutrient-detection-layout)
+        ("o.1g", "salt_100g", ("0.1", "g", True)),
+        ("O.13 g", "salt_100g", ("0.13", "g", True)),
+        ("seľo.0g", "salt_100g", ("0.0", "g", True)),
+        ("<O,02 g", "saturated_fat_100g", ("< 0.02", "g", True)),
+        ("o,5 g", "sugars_100g", ("0.5", "g", True)),
+        ("O,2g,", "saturated_fat_100g", ("0.2", "g", True)),
+        # OCR-zero compatibility (including no-space golden fixture & dataset forms)
+        ("Og", "trans_fat_serving", ("0", "g", True)),
+        ("Omg", "cholesterol_serving", ("0", "mg", True)),
+        ("Omcg", "vitamin_d_serving", ("0", "µg", True)),
+        ("Ogr.", "salt_100g", ("0", "g", True)),
+        ("Ogr", "saturated_fat_100g", ("0", "g", True)),
+        ("Og8", "salt_100g", ("0", "g", True)),
+        ("O.", "salt_100g", ("0", None, True)),
+        # Other OCR-zero, unit-boundary, and rejection edge cases
+        ("O.5 g", "salt_100g", ("0.5", "g", True)),
+        ("O,5 g", "sugars_100g", ("0.5", "g", True)),
+        # D3-A intentionally requires no space after '.'/',' and an ASCII leading boundary
+        ("O. 5 g", "salt_100g", ("5", "g", True)),
+        ("O, 5 g", "sugars_100g", ("5", "g", True)),
+        ("No. 5 g", "salt_100g", ("5", "g", True)),
+        ("No.5 g", "salt_100g", ("5", "g", True)),
+        # Existing numeric-unit matching has no trailing boundary (kept unchanged for #2045)
+        ("10 gr", "fat_100g", ("10", "g", True)),
+        ("10gr", "fat_100g", ("10", "g", True)),
+        ("10gabc", "fat_100g", ("10", "g", True)),
+        # Non-matching text (including "zero" and "fat")
+        ("zero", "salt_100g", (None, None, False)),
+        ("fat", "saturated_fat_serving", (None, None, False)),
     ],
 )
 def test_match_nutrient_value(words_str: str, entity_label: str, expected_output):
