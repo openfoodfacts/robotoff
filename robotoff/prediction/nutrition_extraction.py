@@ -533,6 +533,11 @@ ENERGY_THOUSANDS_SEPARATOR_REGEX = re.compile(
 )
 
 
+# OCR can omit the leading zero in ".5g". Require a complete mass value
+# so stray dots before a number (".0.82 g" or ".225 kJ") aren't decimals.
+LEADING_DECIMAL_MASS_REGEX = re.compile(r"^(< ?)?([.,][0-9]+ ?(?:g|mg|µg|mcg))$", re.I)
+
+
 def match_nutrient_value(
     words_str: str, entity_label: str
 ) -> tuple[str | None, str | None, bool]:
@@ -562,6 +567,7 @@ def match_nutrient_value(
         # Remove the thousands separator: "1.504 kJ" -> "1504 kJ"
         words_str = ENERGY_THOUSANDS_SEPARATOR_REGEX.sub(r"\1\2", words_str)
 
+    words_str = LEADING_DECIMAL_MASS_REGEX.sub(r"\g<1>0\2", words_str)
     match = NUTRIENT_VALUE_REGEX.search(words_str)
 
     if not match:
