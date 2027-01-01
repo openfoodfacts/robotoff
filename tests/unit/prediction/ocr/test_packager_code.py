@@ -30,6 +30,7 @@ from robotoff.prediction.ocr.packager_code import find_packager_codes
         ("DE BY-12345 EG", ["DE BY-12345 EC"]),
         ("FSC C012345", ["FSC-C012345"]),
         ("FSC-C135435", ["FSC-C135435"]),
+        ("FSC_C012345", ["FSC-C012345"]),
         ("FSC® C012345.", ["FSC-C012345"]),
         ("fsc c012345", ["FSC-C012345"]),
         ("XFSC C012345", []),

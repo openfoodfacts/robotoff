@@ -90,7 +90,7 @@ PACKAGER_CODE = {
     ],
     "fsc": [
         OCRRegex(
-            re.compile(r"\bfsc[^\w\r\n]? ?(c\d{6})\b", re.I),
+            re.compile(r"\bfsc(?:[^\w\r\n]|_)? ?(c\d{6})\b", re.I),
             field=OCRField.full_text,
             processing_func=process_fsc_match,
         ),
