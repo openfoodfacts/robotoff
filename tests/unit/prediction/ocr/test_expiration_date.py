@@ -54,7 +54,33 @@ def test_find_expiration_date_keeps_current_and_future_years():
     assert prediction.value == f"{next_year}-06-14"
 
 
-def test_find_expiration_date_drops_implausible_years():
-    # A year far in the past is OCR noise and must be discarded.
-    old_year = datetime.date.today().year - (MAX_YEARS_IN_PAST + 10)
-    assert find_expiration_date(f"lot 14.06.{old_year}") == []
+@pytest.mark.parametrize("offset", [-MAX_YEARS_IN_PAST - 1, MAX_YEARS_IN_FUTURE + 1])
+def test_find_expiration_date_drops_implausible_years(offset):
+    # A year outside of the window is OCR noise and must be discarded.
+    year = datetime.date.today().year + offset
+    assert find_expiration_date(f"lot 14.06.{year}") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Service consommateurs 01.12.{year}.45.67",
+        "Tel: 05-08-{year}-22-10",
+        "0800-10-12-{year}",
+        "01.12.{year}.2030",
+    ],
+)
+def test_find_expiration_date_ignores_longer_digit_series(text):
+    # Build the year relative to the current date, so that the part of the
+    # series that looks like a date is always in the plausible window.
+    year = (datetime.date.today().year + 1) % 100
+    assert find_expiration_date(text.format(year=f"{year:02d}")) == []
+
+
+@pytest.mark.parametrize(
+    "text", ["14/06/{year}.", "14-06-{year} 12:30", "L42 14.06.{year}"]
+)
+def test_find_expiration_date_short_year(text):
+    year = datetime.date.today().year + 1
+    predictions = find_expiration_date(text.format(year=f"{year % 100:02d}"))
+    assert [p.value for p in predictions] == [f"{year}-06-14"]
