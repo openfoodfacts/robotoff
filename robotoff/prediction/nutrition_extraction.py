@@ -519,10 +519,25 @@ def postprocess_aggregated_entities_single(entity: JSONType) -> JSONType:
     }
 
 
-# We match "O" to handle the case where the OCR engine failed to
-# recognize correctly "0" (zero) and uses "O" (letter O) instead
-NUTRIENT_VALUE_REGEX = re.compile(
-    r"(< ?)?((?:[0-9]+[,.]?[0-9]*)|O) ?(g|mg|µg|mcg|kj|kcal)?", re.I
+_NUM_UNIT_PATTERN = r"kcal|kj|mcg|µg|mg|g"
+_OCR_ZERO_UNIT_PATTERN = r"kcal|kj|mcg|µg|mg|gr|g"
+
+# OCR can misread leading zero before a decimal separator ("o.1g", "<O,02 g")
+OCR_ZERO_DECIMAL_REGEX = re.compile(r"(?<![a-zA-Z0-9])O([.,])(?=[0-9])", re.I)
+
+# Handle "O"/"o" where OCR failed to recognize "0" (zero), without matching
+# letters inside ordinary words such as "Iron 0.7 mg" or "Oats 12 g".
+NUMERIC_VALUE_REGEX = re.compile(
+    rf"(< ?)?([0-9]+[,.]?[0-9]*) ?({_NUM_UNIT_PATTERN})?",
+    re.I,
+)
+OCR_ZERO_WITH_UNIT_REGEX = re.compile(
+    rf"(< ?)?(?<![a-zA-Z0-9])(O) ?({_OCR_ZERO_UNIT_PATTERN})(?![a-zA-Z])",
+    re.I,
+)
+OCR_ZERO_STANDALONE_REGEX = re.compile(
+    r"(< ?)?(?<!\w)(O)[.,;:!?)}\]]*\s*$",
+    re.I,
 )
 
 
@@ -562,7 +577,21 @@ def match_nutrient_value(
         # Remove the thousands separator: "1.504 kJ" -> "1504 kJ"
         words_str = ENERGY_THOUSANDS_SEPARATOR_REGEX.sub(r"\1\2", words_str)
 
-    match = NUTRIENT_VALUE_REGEX.search(words_str)
+    words_str = OCR_ZERO_DECIMAL_REGEX.sub(r"0\1", words_str)
+
+    num_match = NUMERIC_VALUE_REGEX.search(words_str)
+    ocr_match = OCR_ZERO_WITH_UNIT_REGEX.search(words_str)
+    candidates = [
+        (m.start(), m, is_ocr)
+        for m, is_ocr in ((num_match, False), (ocr_match, True))
+        if m is not None
+    ]
+    match: re.Match[str] | None
+    if candidates:
+        _, match, is_ocr_branch = min(candidates, key=lambda c: c[0])
+    else:
+        match = OCR_ZERO_STANDALONE_REGEX.search(words_str)
+        is_ocr_branch = True
 
     if not match:
         logger.warning("Could not extract nutrient value from %s", words_str)
@@ -576,7 +605,7 @@ def match_nutrient_value(
         # The OCR engine failed to recognize correctly "0" (zero) and uses
         # "O" (letter O) instead
         value = "0"
-    unit = match.group(3)
+    unit = match.group(3) if len(match.groups()) >= 3 else None
     # Unit can be none if the OCR engine didn't detect the unit after the
     # value as a word
     if unit is None:
@@ -619,6 +648,8 @@ def match_nutrient_value(
         unit = unit.lower()
         if unit == "mcg":
             unit = "µg"
+        elif is_ocr_branch and unit == "gr":
+            unit = "g"
 
         if (entity_label.startswith("energy_kcal") and unit != "kcal") or (
             entity_label.startswith("energy_kj") and unit != "kj"
