@@ -82,7 +82,7 @@ def get_image_from_url(
     if return_type == "PIL":
         try:
             return Image.open(BytesIO(content_bytes))
-        except PIL.UnidentifiedImageError as e:
+        except OSError as e:
             error_message = f"Cannot identify image {image_url}"
             if error_raise:
                 raise AssetLoadingException(error_message) from e
