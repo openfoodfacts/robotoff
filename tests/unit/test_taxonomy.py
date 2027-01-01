@@ -1,6 +1,13 @@
+import logging
+
 import pytest
 
-from robotoff.taxonomy import TaxonomyType, match_taxonomized_value
+from robotoff import settings
+from robotoff.taxonomy import (
+    TaxonomyType,
+    download_taxonomies,
+    match_taxonomized_value,
+)
 
 
 @pytest.mark.parametrize(
@@ -30,3 +37,14 @@ from robotoff.taxonomy import TaxonomyType, match_taxonomized_value
 )
 def test_match_taxonomized_value(taxonomy_type, value, expected):
     assert match_taxonomized_value(value, taxonomy_type) == expected
+
+
+def test_download_taxonomies_only_downloads_configured_taxonomies(mocker, caplog):
+    get_taxonomy_mock = mocker.patch("robotoff.taxonomy._get_taxonomy")
+
+    with caplog.at_level(logging.WARNING, logger="robotoff.taxonomy"):
+        download_taxonomies()
+
+    downloaded = [call.args[0] for call in get_taxonomy_mock.call_args_list]
+    assert sorted(downloaded) == sorted(settings.TAXONOMY_URLS)
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
