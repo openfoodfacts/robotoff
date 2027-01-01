@@ -58,16 +58,18 @@ def process_full_digits_expiration_date(match, short: bool) -> datetime.date | N
     return date
 
 
+# A date must not be part of a longer series of digits (e.g. the French phone
+# number "01.12.30.45.67"), otherwise a part of it can be a plausible date.
 EXPIRATION_DATE_REGEX: dict[str, OCRRegex] = {
     "full_digits_short": OCRRegex(
-        re.compile(r"(?<!\d)(\d{2})[-./](\d{2})[-./](\d{2})(?!\d)"),
+        re.compile(r"(?<!\d)(?<!\d[-./])(\d{2})[-./](\d{2})[-./](\d{2})(?![-./]?\d)"),
         field=OCRField.full_text,
         processing_func=functools.partial(
             process_full_digits_expiration_date, short=True
         ),
     ),
     "full_digits_long": OCRRegex(
-        re.compile(r"(?<!\d)(\d{2})[-./](\d{2})[-./](\d{4})(?!\d)"),
+        re.compile(r"(?<!\d)(?<!\d[-./])(\d{2})[-./](\d{2})[-./](\d{4})(?![-./]?\d)"),
         field=OCRField.full_text,
         processing_func=functools.partial(
             process_full_digits_expiration_date, short=False
