@@ -221,24 +221,16 @@ def test_generate_ingredient_prediction_data_invalid_language_code(mocker):
         ingredient_prediction_output, image_width=800, image_height=600
     )
 
-    assert len(result["entities"]) == 3
+    # The entity with an invalid language code (sah) is removed
+    assert len(result["entities"]) == 2
+    assert [entity["lang"]["lang"] for entity in result["entities"]] == ["en", "es"]
 
-    # Check that the entity with valid language codes (en, es) were processed
+    # Check that the entities with valid language codes (en, es) were processed
     # (should have ingredients_n field)
     valid_entities = [
         entity for entity in result["entities"] if "ingredients_n" in entity
     ]
-    # Only entities with valid 2-letter language codes should be processed
     assert len(valid_entities) == 2
-
-    # Check that the entity with invalid language code (sah) was not processed
-    # (should not have ingredients_n field)
-    invalid_entities = [
-        entity
-        for entity in result["entities"]
-        if "ingredients_n" not in entity and entity["lang"]["lang"] == "sah"
-    ]
-    assert len(invalid_entities) == 1
 
     # Verify parse_ingredients was only called for valid language codes
     assert mock_parse.call_count == 2  # Called for "en" and "es", but not "sah"
@@ -250,6 +242,215 @@ def test_generate_ingredient_prediction_data_invalid_language_code(mocker):
     assert "en" in call_args
     assert "es" in call_args
     assert "sah" not in call_args
+
+
+def test_generate_ingredient_prediction_data_non_valid_language_only(mocker):
+    entities = [
+        IngredientPredictionAggregatedEntity(
+            start=0,
+            end=10,
+            raw_end=10,
+            score=0.9,
+            text="ingrédients",
+            lang=LanguagePrediction(
+                lang="sah", confidence=0.9
+            ),  # 3-letter, not ISO-639-1
+            bounding_box=(0, 0, 100, 100),
+        ),
+        IngredientPredictionAggregatedEntity(
+            start=11,
+            end=20,
+            raw_end=20,
+            score=0.8,
+            text="water, salt",
+            lang=None,
+            bounding_box=(10, 20, 200, 300),
+        ),
+    ]
+    ingredient_prediction_output = IngredientPredictionOutput(
+        entities=entities, text="full text that should be removed"
+    )
+    mock_parse = mocker.patch(
+        "robotoff.workers.tasks.import_image.parse_ingredients",
+    )
+
+    result = generate_ingredient_prediction_data(
+        ingredient_prediction_output, image_width=1000, image_height=500
+    )
+
+    assert "text" not in result
+    # The entity with an invalid language code is skipped entirely
+    assert len(result["entities"]) == 1
+    entity = result["entities"][0]
+    assert entity["lang"] is None
+    assert entity["text"] == "water, salt"
+    # No ingredient parsing should happen for an entity without language
+    assert "ingredients_n" not in entity
+    assert "fraction_known_ingredients" not in entity
+    mock_parse.assert_not_called()
+    # Bounding box is converted to relative coordinates (y_min, x_min, y_max, x_max)
+    assert entity["bounding_box"] == pytest.approx([0.02, 0.02, 0.4, 0.3])
+
+
+def test_generate_ingredient_prediction_data_empty_parsed_ingredients(mocker):
+    entities = [
+        IngredientPredictionAggregatedEntity(
+            start=0,
+            end=10,
+            raw_end=10,
+            score=0.9,
+            text="unknown thing",
+            lang=LanguagePrediction(lang="en", confidence=0.9),
+            bounding_box=None,
+        ),
+    ]
+    ingredient_prediction_output = IngredientPredictionOutput(
+        entities=entities, text="unknown thing"
+    )
+    mocker.patch(
+        "robotoff.workers.tasks.import_image.parse_ingredients",
+        return_value=[],
+    )
+
+    result = generate_ingredient_prediction_data(
+        ingredient_prediction_output, image_width=800, image_height=600
+    )
+
+    assert "text" not in result
+    entity = result["entities"][0]
+    assert entity["ingredients_n"] == 0
+    assert entity["known_ingredients_n"] == 0
+    assert entity["unknown_ingredients_n"] == 0
+    assert entity["ingredients"] == []
+    # Division by zero must be avoided
+    assert entity["fraction_known_ingredients"] == 0
+    # A missing bounding box is left unchanged
+    assert entity["bounding_box"] is None
+
+
+def test_generate_ingredient_prediction_data_parse_error(mocker):
+    entities = [
+        IngredientPredictionAggregatedEntity(
+            start=0,
+            end=10,
+            raw_end=10,
+            score=0.9,
+            text="water, salt",
+            lang=LanguagePrediction(lang="en", confidence=0.9),
+            bounding_box=(0, 0, 100, 100),
+        ),
+    ]
+    ingredient_prediction_output = IngredientPredictionOutput(
+        entities=entities, text="water, salt"
+    )
+    mocker.patch(
+        "robotoff.workers.tasks.import_image.parse_ingredients",
+        side_effect=RuntimeError("Product Opener API error"),
+    )
+
+    result = generate_ingredient_prediction_data(
+        ingredient_prediction_output, image_width=800, image_height=600
+    )
+
+    # The entity is kept, but without any parsed ingredients data
+    assert len(result["entities"]) == 1
+    entity = result["entities"][0]
+    assert "ingredients_n" not in entity
+    assert "known_ingredients_n" not in entity
+    assert "unknown_ingredients_n" not in entity
+    assert "ingredients" not in entity
+    assert "fraction_known_ingredients" not in entity
+    # Bounding box conversion still happens
+    assert entity["bounding_box"] == pytest.approx([0.0, 0.0, 1 / 6, 0.125])
+
+
+def test_generate_ingredient_prediction_data_full_pipeline(mocker):
+    entities = [
+        IngredientPredictionAggregatedEntity(
+            start=0,
+            end=14,
+            raw_end=14,
+            score=0.95,
+            text="water, salt",
+            lang=LanguagePrediction(lang="en", confidence=0.95),
+            bounding_box=(100, 200, 300, 400),
+        ),
+        IngredientPredictionAggregatedEntity(
+            start=20,
+            end=34,
+            raw_end=34,
+            score=0.85,
+            text="sucre, farine",
+            lang=LanguagePrediction(lang="fr", confidence=0.85),
+            bounding_box=(0, 0, 0, 0),
+        ),
+    ]
+    ingredient_prediction_output = IngredientPredictionOutput(
+        entities=entities, text="water, salt. sucre, farine."
+    )
+
+    def parse_by_text(text: str, lang: str):
+        if lang == "en":
+            return [
+                {
+                    "id": "en:water",
+                    "text": "water",
+                    "percent_min": 50,
+                    "percent_max": 100,
+                    "percent_estimate": 75,
+                },
+                {"id": "en:salt", "text": "salt", "percent_min": 0, "percent_max": 50},
+            ]
+        return [{"id": "en:unknown", "text": "unknown", "percent_min": 0}]
+
+    mock_parse = mocker.patch(
+        "robotoff.workers.tasks.import_image.parse_ingredients",
+        side_effect=parse_by_text,
+    )
+
+    result = generate_ingredient_prediction_data(
+        ingredient_prediction_output, image_width=400, image_height=600
+    )
+
+    assert "text" not in result
+    assert len(result["entities"]) == 2
+
+    first_entity = result["entities"][0]
+    assert first_entity["ingredients_n"] == 2
+    assert first_entity["known_ingredients_n"] == 2
+    assert first_entity["unknown_ingredients_n"] == 0
+    assert first_entity["fraction_known_ingredients"] == 1.0
+    assert first_entity["ingredients"] == [
+        {
+            "id": "en:water",
+            "text": "water",
+            "percent_min": 50,
+            "percent_max": 100,
+            "percent_estimate": 75,
+            "in_taxonomy": True,
+        },
+        {
+            "id": "en:salt",
+            "text": "salt",
+            "percent_min": 0,
+            "percent_max": 50,
+            "in_taxonomy": True,
+        },
+    ]
+    assert first_entity["bounding_box"] == pytest.approx(
+        [100 / 600, 200 / 400, 300 / 600, 400 / 400]
+    )
+    assert sorted(call.args for call in mock_parse.call_args_list) == [
+        ("sucre, farine", "fr"),
+        ("water, salt", "en"),
+    ]
+
+    second_entity = result["entities"][1]
+    assert second_entity["ingredients_n"] == 1
+    assert second_entity["known_ingredients_n"] == 0
+    assert second_entity["unknown_ingredients_n"] == 1
+    assert second_entity["fraction_known_ingredients"] == 0.0
+    assert second_entity["bounding_box"] == [0.0, 0.0, 0.0, 0.0]
 
 
 def test_convert_legacy_missing_ingredients_n():

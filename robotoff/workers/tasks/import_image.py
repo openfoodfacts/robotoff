@@ -984,9 +984,6 @@ def process_ingredient_prediction_job(
 
     predictions = []
     for entity in ingredient_prediction_data["entities"]:
-        if "ingredients_n" not in entity:
-            logger.info("Parsing information not present in entity, skipping")
-            continue
         entity = copy.deepcopy(entity)
         value_tag = entity["lang"]["lang"]
         prediction = Prediction(
@@ -1000,7 +997,9 @@ def process_ingredient_prediction_job(
             predictor_version=ingredient_list.MODEL_VERSION,
             data=entity,
             # Use the % of recognized ingredients as the confidence score
-            confidence=entity["fraction_known_ingredients"],
+            # if Product Opener API call failed, the field is absent from the
+            # entity dict.
+            confidence=entity.get("fraction_known_ingredients"),
             server_type=product_id.server_type,
             source_image=source_image,
         )
@@ -1041,7 +1040,6 @@ def generate_ingredient_prediction_data(
         bounding box to relative coordinates
     :param image_height: the height of the image, used to convert the
         bounding box to relative coordinates
-    :raises RuntimeError: if the ingredient parser fails
     :return: the generated JSON-like object
     """
     ingredient_prediction_data = dataclasses.asdict(ingredient_prediction_output)
@@ -1049,6 +1047,7 @@ def generate_ingredient_prediction_data(
     ingredient_prediction_data.pop("text")
     ingredient_taxonomy = get_taxonomy(TaxonomyType.ingredient)
 
+    selected_entities: list[JSONType] = []
     for entity in ingredient_prediction_data["entities"]:
         # This is just an extra check, we should have lang information
         # available
@@ -1094,6 +1093,11 @@ def generate_ingredient_prediction_data(
                     height=image_height,
                 )
             )
+        selected_entities.append(entity)
+
+    # Override `entities` field with `selected_entities`, to remove entities with
+    # invalid language code.
+    ingredient_prediction_data["entities"] = selected_entities
     return ingredient_prediction_data
 
 

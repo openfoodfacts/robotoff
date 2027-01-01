@@ -1840,6 +1840,10 @@ class IngredientDetectionImporter(InsightImporter):
             # ingredient information for the detected language
             return False
 
+        # The `fraction_known_ingredients` field is absent for LLM predictions, and
+        # can be absent for the classical ingredient detector if the call to Product
+        # Opener failed. We keep the insight anyway if this field is not present,
+        # as it's not mandatory.
         if (
             "fraction_known_ingredients" in prediction.data
             and prediction.data["fraction_known_ingredients"] < 0.2
