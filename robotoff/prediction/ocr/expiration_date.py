@@ -16,19 +16,11 @@ from robotoff.types import JSONType, Prediction, PredictionType
 # want old predictions to be removed in DB and replaced by newer ones
 PREDICTOR_VERSION = "1"
 
-# A detected date is only kept as an expiration date if its year falls within a
-# plausible window around the current date. Best-before / expiration dates are
-# usually in the future, but can be slightly in the past for products still on
-# shelves, so we allow a small margin on both sides. Dates far outside this
-# window are almost always OCR noise or an unrelated date (e.g. a manufacturing
-# lot number misread as a date).
-#
-# The window is computed relative to the current date (see
-# `is_plausible_expiration_date`) rather than hardcoded, so it never becomes
-# stale: a previous hardcoded upper bound silently dropped every date from the
-# then-future once that year arrived.
+# Dates outside of this window around the current year are almost always OCR
+# noise (e.g. a lot number). The importer keeps the latest date, so a window too
+# wide in the future would let such a number win over the real date.
 MAX_YEARS_IN_PAST = 5
-MAX_YEARS_IN_FUTURE = 15
+MAX_YEARS_IN_FUTURE = 5
 
 
 def is_plausible_expiration_date(
