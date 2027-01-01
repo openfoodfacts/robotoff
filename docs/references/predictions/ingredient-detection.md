@@ -46,7 +46,7 @@ If some entities (i.e. ingredient lists) are detected, we create a `Prediction` 
 We only create an insight if the following conditions are met [^ingredient_detection_import]:
 
 - there is no ingredient list for the language detected in the extracted ingredient list
-- 60% or more of the ingredients in the extracted ingredient list are recognized by Open Food Facts as ingredients (using the Product Opener parser)
+- 20% or more of the ingredients in the extracted ingredient list are recognized by Open Food Facts as ingredients (using the Product Opener parser)
 
 The insight has a null `value` and the detected language as `value_tag`. An example of the `data` field is given below:
 
