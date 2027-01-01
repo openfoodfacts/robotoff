@@ -29,9 +29,9 @@ NUTRIENT_MENTION: dict[str, list[NutrientMentionType]] = {
         ("energi", ["da"]),
     ],
     "saturated_fat": [
-        ("mati[èe]res? grasses? satur[ée]s?", ["fr"]),
+        ("mati[èe]res? grasses? satur[ée]e?s?", ["fr"]),
         ("acides? gras satur[ée]s?", ["fr"]),
-        ("dont satur[ée]s?", ["fr"]),
+        ("dont satur[ée]e?s?", ["fr"]),
         ("acidi grassi saturi", ["it"]),
         ("saturated fat", ["en"]),
         ("of which saturates", ["en"]),
@@ -40,6 +40,7 @@ NUTRIENT_MENTION: dict[str, list[NutrientMentionType]] = {
         ("gesättigte fettsäuren", ["de"]),
         ("[aá]cidos grasos saturados", ["es"]),
         ("dos quais saturados", ["pt"]),
+        ("gorduras saturadas", ["pt"]),
         ("mættede fedtsyrer", ["da"]),
         ("amelyb[őö]l? telített zs[íi]rsavak", ["hu"]),
     ],
@@ -75,7 +76,7 @@ NUTRIENT_MENTION: dict[str, list[NutrientMentionType]] = {
     "carbohydrate": [
         ("total carbohydrate", ["en"]),
         ("glucids?", ["fr"]),
-        ("glucides?", ["en"]),
+        ("glucides?", ["fr"]),
         ("carboidrati", ["it"]),
         ("koolhydraten", ["nl"]),
         ("koolhydraat", ["nl"]),

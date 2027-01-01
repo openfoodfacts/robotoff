@@ -36,6 +36,15 @@ from robotoff.types import JSONType
         ("Fibra alimentar 2.5g", {"fiber": [{"languages": ["pt"]}]}),
         ("Fibra 2.5g", {"fiber": [{"languages": ["es", "pt"]}]}),
         ("Fibra alimentaria 2.5g", {"fiber": [{"languages": ["es"]}]}),
+        ("Glucides 25g", {"carbohydrate": [{"languages": ["fr"]}]}),
+        ("dont saturées 2g", {"saturated_fat": [{"languages": ["fr"]}]}),
+        (
+            "Gorduras saturadas 1g",
+            {
+                "fat": [{"languages": ["pt"]}],
+                "saturated_fat": [{"languages": ["pt"]}],
+            },
+        ),
     ],
 )
 def test_find_nutrient_mentions(text: str, nutrients: dict[str, list[JSONType]]):
