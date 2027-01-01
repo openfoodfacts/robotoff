@@ -526,6 +526,13 @@ NUTRIENT_VALUE_REGEX = re.compile(
 )
 
 
+# Energy values in kJ often have a thousands separator (a dot, a comma, a space or an
+# apostrophe, depending on the country). Ex: "1.504 kJ", "1 504 kJ".
+ENERGY_THOUSANDS_SEPARATOR_REGEX = re.compile(
+    r"(?<!\d)(?<!\d[.,])([1-9])[ .,'’](\d{3})(?!\d)"
+)
+
+
 def match_nutrient_value(
     words_str: str, entity_label: str
 ) -> tuple[str | None, str | None, bool]:
@@ -551,6 +558,10 @@ def match_nutrient_value(
     :return: a tuple containing the value, the unit and a boolean indicating whether the
         entity is valid or not
     """
+    if entity_label.startswith("energy_kj"):
+        # Remove the thousands separator: "1.504 kJ" -> "1504 kJ"
+        words_str = ENERGY_THOUSANDS_SEPARATOR_REGEX.sub(r"\1\2", words_str)
+
     match = NUTRIENT_VALUE_REGEX.search(words_str)
 
     if not match:
