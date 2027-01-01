@@ -416,6 +416,67 @@ def test_process_ingredient_prediction_job(mocker, peewee_db):
     }
 
 
+def test_process_ingredient_prediction_job_failed_product_opener_call(
+    mocker, peewee_db
+):
+    """If the call to Product Opener failed, some fields (ex: `ingredients_n`,
+    `fraction_known_ingredients`,...) are missing from the prediction data.
+
+    This test ensures the insight is still imported successfully in such case.
+    """
+    import_insights = mocker.patch(
+        "robotoff.workers.tasks.import_image.import_insights"
+    )
+    entity = {
+        "end": 51,
+        "lang": {"lang": "en", "confidence": 0.9},
+        "text": "water, salt, sugar.",
+        "score": 0.9,
+        "start": 19,
+        "raw_end": 51,
+        "bounding_box": [0.0, 0.0, 0.25, 0.25],
+    }
+
+    with peewee_db:
+        image_prediction = ImagePredictionFactory(
+            type="ner",
+            model_name="ingredient_detection",
+            model_version="ingredient-detection-1.1",
+            data={
+                "entities": [entity],
+            },
+            max_confidence=0.9,
+        )
+        barcode = image_prediction.image.barcode
+        server_type = image_prediction.image.server_type
+        source_image = image_prediction.image.source_image
+        process_ingredient_prediction_job(
+            ProductIdentifier(barcode, server_type),
+            image_prediction.id,
+            source_image=source_image,
+        )
+
+    assert import_insights.call_count == 1
+    predictions = import_insights.call_args.args[0]
+    assert len(predictions) == 1
+    prediction = predictions[0]
+    assert prediction.type == "ingredient_detection"
+    assert prediction.data == entity
+    assert prediction.barcode == barcode
+    assert prediction.server_type == ServerType.off
+    assert prediction.confidence is None
+    assert prediction.value_tag == "en"
+    assert prediction.value is None
+    assert prediction.automatic_processing is False
+    assert prediction.predictor == "ingredient_detection"
+    assert prediction.predictor_version == "ingredient-detection-1.1"
+    assert prediction.source_image == source_image
+
+    assert import_insights.call_args.kwargs == {
+        "server_type": server_type,
+    }
+
+
 class TestExtractNutritionJob:
     def generate_nutrition_extraction_prediction(self):
         return NutritionExtractionPrediction(
