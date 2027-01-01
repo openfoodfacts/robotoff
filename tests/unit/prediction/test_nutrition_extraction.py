@@ -474,6 +474,38 @@ class TestAggregateEntities:
         # Non-matching text (including "zero" and "fat")
         ("zero", "salt_100g", (None, None, False)),
         ("fat", "saturated_fat_serving", (None, None, False)),
+        # Standalone OCR zero after nutrient text (without matching inside words)
+        ("Salt O", "salt_100g", ("0", None, True)),
+        ("Salt < O", "salt_100g", ("< 0", None, True)),
+        ("Salt O.", "salt_100g", ("0", None, True)),
+        ("Salt <O", "salt_100g", ("< 0", None, True)),
+        ("Salt<O", "salt_100g", ("< 0", None, True)),
+        ("Salt< O", "salt_100g", ("< 0", None, True)),
+        ("O something", "salt_100g", (None, None, False)),
+        ("Salt O something", "salt_100g", (None, None, False)),
+        ("sodium", "sodium_100g", (None, None, False)),
+        ("Calories", "energy_kcal_serving", (None, None, False)),
+        ("sodio", "sodium_100g", (None, None, False)),
+        # Unicode-aware standalone boundary (keep OCR_ZERO_DECIMAL_REGEX ASCII for "seľo.0g")
+        ("seľo", "salt_100g", (None, None, False)),
+        ("niño", "salt_100g", (None, None, False)),
+        ("año", "salt_100g", (None, None, False)),
+        ("olío", "fat_100g", (None, None, False)),
+        ("tamaño", "salt_100g", (None, None, False)),
+        ("señor", "salt_100g", (None, None, False)),
+        ("cacao", "carbohydrates_100g", (None, None, False)),
+        ("proteína", "proteins_100g", (None, None, False)),
+        ("sodio O", "sodium_100g", ("0", None, True)),
+        ("café O", "salt_100g", ("0", None, True)),
+        # Prefer earliest valid numeric or OCR-zero-with-unit match
+        ("Salt Og8", "salt_100g", ("0", "g", True)),
+        ("Salt - Og8", "salt_100g", ("0", "g", True)),
+        ("Salt Ogr.8", "salt_100g", ("0", "g", True)),
+        ("3.6 g Og", "saturated_fat_serving", ("3.6", "g", True)),
+        ("0.3g Og", "salt_100g", ("0.3", "g", True)),
+        ("O 120 mg", "sodium_100g", ("120", "mg", True)),
+        ("Salt 8 Og", "salt_100g", ("8", None, True)),
+        ("Salt 0.5 g", "salt_100g", ("0.5", "g", True)),
     ],
 )
 def test_match_nutrient_value(words_str: str, entity_label: str, expected_output):

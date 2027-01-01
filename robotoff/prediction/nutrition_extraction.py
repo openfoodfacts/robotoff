@@ -521,17 +521,12 @@ def postprocess_aggregated_entities_single(entity: JSONType) -> JSONType:
 
 _NUM_UNIT_PATTERN = r"kcal|kj|mcg|µg|mg|g"
 _OCR_ZERO_UNIT_PATTERN = r"kcal|kj|mcg|µg|mg|gr|g"
-_LEAD_PUNCT_PATTERN = r"^[\s.,;:!(){}\[\]-]*"
 
 # OCR can misread leading zero before a decimal separator ("o.1g", "<O,02 g")
 OCR_ZERO_DECIMAL_REGEX = re.compile(r"(?<![a-zA-Z0-9])O([.,])(?=[0-9])", re.I)
 
 # Handle "O"/"o" where OCR failed to recognize "0" (zero), without matching
 # letters inside ordinary words such as "Iron 0.7 mg" or "Oats 12 g".
-LEADING_OCR_ZERO_WITH_UNIT_REGEX = re.compile(
-    rf"{_LEAD_PUNCT_PATTERN}(< ?)?(O) ?({_OCR_ZERO_UNIT_PATTERN})(?![a-zA-Z])",
-    re.I,
-)
 NUMERIC_VALUE_REGEX = re.compile(
     rf"(< ?)?([0-9]+[,.]?[0-9]*) ?({_NUM_UNIT_PATTERN})?",
     re.I,
@@ -541,7 +536,7 @@ OCR_ZERO_WITH_UNIT_REGEX = re.compile(
     re.I,
 )
 OCR_ZERO_STANDALONE_REGEX = re.compile(
-    r"^\s*(< ?)?(O)[.,;:!?)}\]]*\s*$",
+    r"(< ?)?(?<!\w)(O)[.,;:!?)}\]]*\s*$",
     re.I,
 )
 
@@ -584,19 +579,19 @@ def match_nutrient_value(
 
     words_str = OCR_ZERO_DECIMAL_REGEX.sub(r"0\1", words_str)
 
-    match = None
-    is_ocr_branch = False
-    for matcher, ocr_branch in (
-        (LEADING_OCR_ZERO_WITH_UNIT_REGEX.search, True),
-        (NUMERIC_VALUE_REGEX.search, False),
-        (OCR_ZERO_WITH_UNIT_REGEX.search, True),
-        (OCR_ZERO_STANDALONE_REGEX.fullmatch, True),
-    ):
-        candidate = matcher(words_str)
-        if candidate is not None:
-            match = candidate
-            is_ocr_branch = ocr_branch
-            break
+    num_match = NUMERIC_VALUE_REGEX.search(words_str)
+    ocr_match = OCR_ZERO_WITH_UNIT_REGEX.search(words_str)
+    candidates = [
+        (m.start(), m, is_ocr)
+        for m, is_ocr in ((num_match, False), (ocr_match, True))
+        if m is not None
+    ]
+    match: re.Match[str] | None
+    if candidates:
+        _, match, is_ocr_branch = min(candidates, key=lambda c: c[0])
+    else:
+        match = OCR_ZERO_STANDALONE_REGEX.search(words_str)
+        is_ocr_branch = True
 
     if not match:
         logger.warning("Could not extract nutrient value from %s", words_str)
