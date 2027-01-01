@@ -585,7 +585,7 @@ def convert_crop_bounding_box(
     width: int,
     height: int,
     rotate: int = 0,
-) -> tuple[float, float, float, float]:
+) -> tuple[float, float, float, float] | None:
     """Convert crop bounding box to the format expected by Product Opener:
 
     - convert relative to absolute coordinates
@@ -598,9 +598,12 @@ def convert_crop_bounding_box(
     :param height: original width of the image
     :param rotate: rotation angle (counter-clockwise) that we should apply to
         the bounding box, defaults to 0 (no rotation)
-    :return: the converted bounding box coordinates
+    :return: the converted coordinates or None if the crop has no area
     """
     y_min, x_min, y_max, x_max = bounding_box
+    if y_min >= y_max or x_min >= x_max:
+        return None
+
     crop_bounding_box = (
         y_min * height,
         x_min * width,

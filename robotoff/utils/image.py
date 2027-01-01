@@ -171,9 +171,14 @@ def convert_bounding_box_absolute_to_relative(
     :param height: The height of the image
     :return: a (y_min, x_min, y_max, x_max) tuple of the relative coordinates
     """
+
+    def clip(value: float) -> float:
+        return min(1.0, max(0.0, value))
+
+    y_min, x_min, y_max, x_max = bounding_box_absolute
     return (
-        max(0.0, bounding_box_absolute[0] / height),
-        max(0.0, bounding_box_absolute[1] / width),
-        min(1.0, bounding_box_absolute[2] / height),
-        min(1.0, bounding_box_absolute[3] / width),
+        clip(y_min / height),
+        clip(x_min / width),
+        clip(y_max / height),
+        clip(x_max / width),
     )

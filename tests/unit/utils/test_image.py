@@ -26,6 +26,9 @@ from robotoff.utils.image import (
         ((0, 0, 0, 0), 100, 100, (0.0, 0.0, 0.0, 0.0)),
         # Bounding box is the whole image
         ((0, 0, 100, 100), 100, 100, (0.0, 0.0, 1.0, 1.0)),
+        # Entirely outside the image on one axis
+        ((-30, 5, -10, 45), 50, 100, (0.0, 0.1, 0.0, 0.9)),
+        ((10, 60, 90, 80), 50, 100, (0.1, 1.0, 0.9, 1.0)),
         # Non-square image
         ((10, 5, 90, 45), 50, 100, (0.1, 0.1, 0.9, 0.9)),
     ],
