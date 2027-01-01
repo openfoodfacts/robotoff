@@ -90,7 +90,7 @@ PACKAGER_CODE = {
     ],
     "fsc": [
         OCRRegex(
-            re.compile(r"fsc.? ?(c\d{6})", re.I),
+            re.compile(r"(?<!\w)fsc[^\w\r\n]? ?(c\d{6})(?!\d)", re.I),
             field=OCRField.full_text,
             processing_func=process_fsc_match,
         ),
@@ -123,7 +123,7 @@ PACKAGER_CODE = {
     ],
     "fr_gluten": [
         OCRRegex(
-            re.compile(r"FR-\d{3}-\d{3}"),
+            re.compile(r"(?<!\w)FR-\d{3}-\d{3}(?!\d)"),
             field=OCRField.full_text_contiguous,
         ),
     ],
