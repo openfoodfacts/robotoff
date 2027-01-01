@@ -26,7 +26,7 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
-        - 'astral-sh/setup-uv@v10.4.0'
+        - 'astral-sh/setup-uv@v10.4.2'
         - 'jamesives/github-pages-deploy-action@v4.9.0'
     '.github/workflows/github-projects.yml':
         - 'actions/add-to-project@v2.0.1'
@@ -37,11 +37,11 @@ workflows:
         - 'appleboy/ssh-action@v1.2.5'
     '.github/workflows/quality_check.yml':
         - 'actions/checkout@v7.0.1'
-        - 'codecov/codecov-action@v7.1.1'
+        - 'codecov/codecov-action@v7.2.0'
     '.github/workflows/release-please.yml':
-        - 'googleapis/release-please-action@v5.0.0'
+        - 'googleapis/release-please-action@v5.0.4'
     '.github/workflows/semantic-pr.yml':
-        - 'amannn/action-semantic-pull-request@v6.1.4'
+        - 'amannn/action-semantic-pull-request@v6.1.5'
     '.github/workflows/top-issues.yml':
         - 'rickstaa/top-issues-action@v1.3.101'
 dependencies:
@@ -80,9 +80,9 @@ dependencies:
         commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
         owner_id: 44036562
         repo_id: 192625525
-    'amannn/action-semantic-pull-request@v6.1.4':
-        ref: 'v6.1.4'
-        commit: 'sha1-66e72920af32222769c386d81f89656ebcb6d6d5'
+    'amannn/action-semantic-pull-request@v6.1.5':
+        ref: 'v6.1.5'
+        commit: 'sha1-b0fd9c20aede61f407aa35cbbc880859a51ceac5'
         owner_id: 4038316
         repo_id: 220418983
     'appleboy/ssh-action@v1.2.5':
@@ -90,14 +90,14 @@ dependencies:
         commit: 'sha1-0ff4204d59e8e51228ff73bce53f80d53301dee2'
         owner_id: 21979
         repo_id: 186202082
-    'astral-sh/setup-uv@v10.4.0':
-        ref: 'v10.4.0'
-        commit: 'sha1-1db35dd8eee11c5894872e0b383ae6c406cf738d'
+    'astral-sh/setup-uv@v10.4.2':
+        ref: 'v10.4.2'
+        commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
         owner_id: 115962839
         repo_id: 846733598
-    'codecov/codecov-action@v7.1.1':
-        ref: 'v7.1.1'
-        commit: 'sha1-303a32d7a59b442fa8d48b6a1cc6825c09c847a5'
+    'codecov/codecov-action@v7.2.0':
+        ref: 'v7.2.0'
+        commit: 'sha1-84b928902c8a96b3233d9019a0c1384c2a593d32'
         owner_id: 8226205
         repo_id: 200299178
         uses:
@@ -127,9 +127,9 @@ dependencies:
         commit: 'sha1-f87e5991a6d7451dcb8d9637bfbc97413f497069'
         owner_id: 5429470
         repo_id: 288485773
-    'googleapis/release-please-action@v5.0.0':
-        ref: 'v5.0.0'
-        commit: 'sha1-45996ed1f6d02564a971a2fa1b5860e934307cf7'
+    'googleapis/release-please-action@v5.0.4':
+        ref: 'v5.0.4'
+        commit: 'sha1-27f1e904f8f8f51ba798e71484ab92895a74d0dc'
         owner_id: 16785467
         repo_id: 262236530
     'jamesives/github-pages-deploy-action@v4.9.0':
