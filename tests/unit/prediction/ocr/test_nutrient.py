@@ -45,6 +45,17 @@ from robotoff.types import JSONType
                 "saturated_fat": [{"languages": ["pt"]}],
             },
         ),
+        # Plurals and compounds only matched as prefixes before the word
+        # boundary applied to every term, so they have to be listed
+        ("Energiewert 1500 kJ", {"energy": [{"languages": ["de"]}]}),
+        ("Energiewaarde 1500 kJ", {"energy": [{"languages": ["nl"]}]}),
+        ("Saturated fats 2g", {"saturated_fat": [{"languages": ["en"]}]}),
+        ("Total fats 5g", {"fat": [{"languages": ["en"]}]}),
+        ("Total carbohydrates 70g", {"carbohydrate": [{"languages": ["en"]}]}),
+        ("Proteins 8g", {"protein": [{"languages": ["en"]}]}),
+        ("Fibras 3g", {"fiber": [{"languages": ["es", "pt"]}]}),
+        ("Fibras alimentares 3g", {"fiber": [{"languages": ["pt"]}]}),
+        ("Fibras alimentarias 3g", {"fiber": [{"languages": ["es"]}]}),
     ],
 )
 def test_find_nutrient_mentions(text: str, nutrients: dict[str, list[JSONType]]):
