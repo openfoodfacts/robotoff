@@ -25,21 +25,21 @@ msgstr "產品上有這個標籤嗎？"
 
 # Question that appears for logged-in users on the Web and Android
 msgid "Does the product belong to this brand?"
-msgstr ""
+msgstr "此產品屬於這個品牌嗎？"
 
 # Question that appears for logged-in users on the Web and Android
 msgid "Does this weight match the weight displayed on the product?"
-msgstr ""
+msgstr "此重量與產品上顯示的重量相符嗎？"
 
 # Question that appears for logged-in users on the Web and Android
 msgid "Is this image a nutrition image for this language?"
-msgstr ""
+msgstr "這張圖片是此語言的營養標籤圖片嗎？"
 
 # Question that appears for logged-in users on the Web and Android
 msgid "Does the product have this packaging element?"
-msgstr ""
+msgstr "此產品有這個包裝部件嗎？"
 
 # Question that appears for logged-in users on the Web and Android
 msgid "Is this image rotated with the following orientation?"
-msgstr ""
+msgstr "這張圖片是否以以下方向旋轉？"
 
