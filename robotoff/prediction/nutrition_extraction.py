@@ -561,10 +561,6 @@ def match_nutrient_value(
     value = match.group(2).replace(",", ".")
     is_valid = True
 
-    if prefix is not None:
-        prefix = prefix.strip()
-        value = f"{prefix} {value}"
-
     if value in ("O", "o"):
         # The OCR engine failed to recognize correctly "0" (zero) and uses
         # "O" (letter O) instead
@@ -627,6 +623,9 @@ def match_nutrient_value(
             # Energy units should only be used for energy entities
             # (e.g., sodium_100g should not have kcal as unit)
             is_valid = False
+
+    if prefix is not None:
+        value = f"{prefix.strip()} {value}"
 
     return value, unit, is_valid
 
