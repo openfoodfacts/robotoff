@@ -1,7 +1,7 @@
 # Triton inference server
 
 We use the [Triton Inference Server](https://github.com/triton-inference-server/) to serve ML models.
-A CLI is available to easily manage models (add new model, load/unload, enable/disable). For further information on how Triton manages model we refer the reader to the [last section](#reference-on-triton-model-management--configuration).
+A CLI is available to easily manage models (add new model, load/unload, enable/disable). For further information on how Triton manages model we refer the reader to the [last section](#reference-on-triton-model-management-and-configuration).
 
 
 ## Triton deployment
@@ -117,7 +117,7 @@ uv run manage.py get-model-config --model MODEL_NAME
 This command retrieves the model configuration from the Triton server and displays it in the console.
 
 
-## Reference on Triton model management & configuration
+## Reference on Triton model management and configuration
 
 Models are exported in ONNX format and added in the `models/triton` directory.
 

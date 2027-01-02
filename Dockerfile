@@ -15,7 +15,7 @@
 #        permission issues
 #   This is the build stage we use when developping locally.
 
-ARG PYTHON_VERSION=3.11
+ARG PYTHON_VERSION=3.13
 
 # base python setup
 # -----------------
