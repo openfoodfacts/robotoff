@@ -62,7 +62,7 @@ def find_traces(content: OCRResult | str) -> list[Prediction]:
             data: JSONType = {"text": match_str, "prompt": prompt}
             if (
                 bounding_box := get_match_bounding_box(
-                    content, match.start(), match.end()
+                    content, end_idx + span_start, end_idx + span_end
                 )
             ) is not None:
                 data["bounding_box_absolute"] = bounding_box
