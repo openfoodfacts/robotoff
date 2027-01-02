@@ -28,6 +28,7 @@ def test_trace_boxes_locate_each_allergen_after_the_prompt():
 
     predictions = find_traces(ocr)
 
+    assert {p.predictor_version for p in predictions} == {"2"}
     assert {p.value_tag: p.data["bounding_box_absolute"] for p in predictions} == {
         "en:milk": (0, 60, 10, 70),
         "en:eggs": (0, 100, 10, 110),
