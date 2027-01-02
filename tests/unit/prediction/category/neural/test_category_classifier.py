@@ -46,6 +46,10 @@ def test_predict_ingredients_only(mocker, data, category_taxonomy):
         "robotoff.prediction.category.neural.category_classifier.get_triton_inference_stub",
         return_value=MockStub(GRPCResponse(["en:meats"], [0.99])),
     )
+    generate_image_embeddings_mock = mocker.patch(
+        "robotoff.prediction.category.neural.category_classifier.keras_category_classifier_3_0.generate_image_embeddings",
+        return_value=None,
+    )
     classifier = CategoryClassifier(category_taxonomy)
     predictions, debug = classifier.predict(data, DEFAULT_PRODUCT_ID)
     assert debug == {
@@ -71,6 +75,7 @@ def test_predict_ingredients_only(mocker, data, category_taxonomy):
     prediction = predictions[0]
     assert prediction.value_tag == "en:meats"
     assert np.isclose(prediction.confidence, 0.99)
+    generate_image_embeddings_mock.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -102,6 +107,10 @@ def test_predict(
         "robotoff.prediction.category.neural.category_classifier.get_triton_inference_stub",
         return_value=MockStub(mock_response),
     )
+    generate_image_embeddings_mock = mocker.patch(
+        "robotoff.prediction.category.neural.category_classifier.keras_category_classifier_3_0.generate_image_embeddings",
+        return_value=np.zeros((3, 512)),
+    )
     predictions, _ = classifier.predict(
         {"ingredients_tags": ["ingredient1"], "product_name": "Test Product"},
         DEFAULT_PRODUCT_ID,
@@ -109,7 +118,7 @@ def test_predict(
     )
 
     assert len(predictions) == len(expected_values)
-
+    generate_image_embeddings_mock.assert_called_once()
     for prediction, (value_tag, confidence) in zip(
         predictions, expected_values, strict=True
     ):
