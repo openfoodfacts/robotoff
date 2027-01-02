@@ -24,7 +24,7 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - "3.11"
+          - "3.13"
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:

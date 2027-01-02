@@ -14,7 +14,7 @@ dev = [
   "mdx-truly-sane-lists~=1.2",
   "markdown~=3.3",  # mdx-truly-sane-lists requires markdown < 3.4
   "mkdocs-awesome-pages-plugin~=2.8.0",
-  "coverage[toml]~=6.3",
+  "coverage[toml]~=7.18.1",
   "types-requests~=2.28.11.5",
   "types-six==1.16.10",
   "types-protobuf==3.17.3",
@@ -33,7 +33,7 @@ name = "robotoff"
 version = "1.87.0"
 description = "Real-time and batch prediction service for Open Food Facts."
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = "==3.13.*"
 authors = [{ name = "Open Food Facts Team" }]
 license = "AGPL-3.0-only"
 dependencies = [
@@ -48,7 +48,7 @@ dependencies = [
   "influxdb-client~=1.34.0",
   "jsonschema~=4.4.0",
   "orjson>=3.8.2,<3.12.0",
-  "Pillow>=9.3,<10.4",
+  "Pillow~=13.1.0",
   "numpy~=2.2.6",
   "protobuf~=5.29.6",
   "Pint==0.25",
@@ -75,7 +75,7 @@ dependencies = [
   "duckdb>=1.0,<1.2",
   "google-cloud-storage~=2.14.0",
   "pandas~=2.2.2",
-  "pyarrow~=17.0.0",
+  "pyarrow~=27.0.0",
   "rich~=13.9.2",  # Used for CLI pretty print
   "backoff==2.2.1",
   "albumentations==2.0.8",

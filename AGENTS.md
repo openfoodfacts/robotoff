@@ -4,7 +4,7 @@ This file contains guidelines and instructions for agentic coding agents working
 
 ## Project Overview
 
-Robotoff is a real-time and batch prediction service for Open Food Facts. It's a Python project (Python 3.11+) using Falcon for APIs, Peewee for database, and various ML libraries.
+Robotoff is a real-time and batch prediction service for Open Food Facts. It's a Python project (Python 3.13+) using Falcon for APIs, Peewee for database, and various ML libraries.
 
 ## Build, Lint, and Test Commands
 
@@ -174,7 +174,7 @@ Install hooks with: `pre-commit install`
 
 ## Development Notes
 
-- This project requires Python 3.11+
+- This project requires Python 3.13+
 - Uses `uv` for dependency management in Docker
 - Docker-based development environment (see docker-compose.yml)
 - Integrates with PostgreSQL, Elasticsearch, Redis, and Triton (ML inference)
