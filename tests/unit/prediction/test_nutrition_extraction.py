@@ -385,6 +385,14 @@ class TestAggregateEntities:
         ("1.504,8 kJ", "energy_kj_100g", ("1504.8", "kj", True)),
         # but not when the digits aren't a thousands group
         ("150.4 kJ", "energy_kj_100g", ("150.4", "kj", True)),
+        # Decimal fractions printed without a leading zero.
+        (".5g", "trans_fat_serving", ("0.5", "g", True)),
+        (",30 g", "salt_serving", ("0.30", "g", True)),
+        ("< .05 mg", "sodium_100g", ("< 0.05", "mg", True)),
+        (".8 mcg", "vitamin_d_serving", ("0.8", "µg", True)),
+        # A leading dot can also be stray punctuation before an entire value.
+        (".0.82 g", "salt_100g", ("0.82", "g", True)),
+        (".225 kJ", "energy_kj_100g", ("225", "kj", True)),
         ("25 g", "proteins_serving", ("25", "g", True)),
         # Check that the prefix is correctly detected and formatted
         ("<0.5 g", "salt_serving", ("< 0.5", "g", True)),
