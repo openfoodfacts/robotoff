@@ -25,14 +25,13 @@ def convert_image_to_array(image: Image.Image) -> np.ndarray:
     The image is converted to RGB if needed before generating the array.
 
     :param image: the input image.
-    :return: the generated numpy array of shape (width, height, 3)
+    :return: a writable uint8 array of shape (height, width, 3)
     """
     if image.mode != "RGB":
         image = image.convert("RGB")
 
-    im_width, im_height = image.size
-
-    return np.array(image.getdata()).reshape((im_height, im_width, 3))
+    # Object detection draws on the array, so keep a writable copy.
+    return np.array(image)
 
 
 def get_image_from_url(

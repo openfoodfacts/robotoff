@@ -3,12 +3,27 @@ import io
 import numpy as np
 import PIL
 import pytest
+from PIL import Image
 
 from robotoff.utils.download import AssetLoadingException
 from robotoff.utils.image import (
     convert_bounding_box_absolute_to_relative,
+    convert_image_to_array,
     get_image_from_url,
 )
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L"])
+def test_convert_image_to_array(mode):
+    image = Image.new("RGB", (3, 2))
+    image.putpixel((2, 1), (255, 128, 3))
+    image = image.convert(mode)
+    result = convert_image_to_array(image)
+
+    assert result.shape == (2, 3, 3)
+    assert result.dtype == np.uint8
+    assert result.flags.writeable
+    assert result.tobytes() == image.convert("RGB").tobytes()
 
 
 @pytest.mark.parametrize(

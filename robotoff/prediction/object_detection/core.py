@@ -183,7 +183,7 @@ class RemoteModel:
 
         if output_image:
             if isinstance(image, Image.Image):
-                output_image_array = convert_image_to_array(image).astype(np.uint8)
+                output_image_array = convert_image_to_array(image)
             else:
                 output_image_array = image.copy()
 

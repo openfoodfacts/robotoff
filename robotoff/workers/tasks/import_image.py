@@ -525,7 +525,7 @@ def run_upc_detection(product_id: ProductIdentifier, image_url: str) -> None:
 
             image = typing.cast(Image.Image, image)
             area, prediction_class, polygon = find_image_is_upc(
-                convert_image_to_array(image).astype(np.uint8)
+                convert_image_to_array(image)
             )
             ImagePrediction.create(
                 image=image_model,
