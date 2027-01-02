@@ -20,9 +20,6 @@ make unit-tests
 # Run only integration tests
 make integration-tests
 
-# Run ML tests (requires Triton server)
-make ml-tests
-
 # Run a specific test file or function (most common)
 make pytest args='tests/unit/path/to/test_file.py::test_function_name'
 
@@ -31,7 +28,14 @@ make pytest args='tests/unit/path/to/test_file.py'
 
 # Run with pytest options (e.g., --pdb for debugging)
 make pytest args='tests/unit/path/to/test_file.py::test_function_name --pdb'
+
+# clean all Docker testing environment (volumes, networks, running container), useful if
+# tests aborted and were not cleaned properly
+make clean_tests
 ```
+
+If running tests fail due to a running Docker container (ex: robotoff-postgres-1), docker containers
+of Robotoff services may be running. Use the `make down` command to stop them.
 
 ### Linting and Code Quality
 
