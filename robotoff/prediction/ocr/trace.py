@@ -18,7 +18,7 @@ from .utils import generate_keyword_processor
 
 # Increase version ID when introducing breaking change: changes for which we
 # want old predictions to be removed in DB and replaced by newer ones
-PREDICTOR_VERSION = "1"
+PREDICTOR_VERSION = "2"
 
 
 @cache
@@ -62,7 +62,7 @@ def find_traces(content: OCRResult | str) -> list[Prediction]:
             data: JSONType = {"text": match_str, "prompt": prompt}
             if (
                 bounding_box := get_match_bounding_box(
-                    content, match.start(), match.end()
+                    content, end_idx + span_start, end_idx + span_end
                 )
             ) is not None:
                 data["bounding_box_absolute"] = bounding_box
