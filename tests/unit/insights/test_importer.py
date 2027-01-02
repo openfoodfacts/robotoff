@@ -2057,6 +2057,21 @@ class TestNutrientExtractionImporter:
                 },
                 True,
             ),
+            # A zero recorded on the packaging is already known.
+            (
+                {
+                    "nutrients": {
+                        "fat": {"value": 0, "value_string": "0", "unit": "g"}
+                    },
+                    "per": "100g",
+                    "per_quantity": 100,
+                    "per_unit": "g",
+                    "preparation": "as_sold",
+                    "source": "packaging",
+                },
+                {"fat_100g": {"value": "0", "unit": "g"}},
+                False,
+            ),
             # Same but with 100ml
             (
                 {
@@ -2213,6 +2228,10 @@ class TestNutrientExtractionImporter:
             # Same value and unit
             ("100", "g", "100", "g", True),
             ("100.0", "g", "100", "g", True),
+            ("0", "g", 0, "g", True),
+            ("0", "mg", 0.0, "g", True),
+            ("0", "kcal", 0, "kcal", True),
+            ("1", "g", 0, "g", False),
             # Different value or unit
             ("100", "g", "101", "g", False),
             ("100", "g", "100", "mg", False),
@@ -2234,6 +2253,8 @@ class TestNutrientExtractionImporter:
             # Test with traces
             ("traces", None, "traces", None, True),
             ("traces", None, "10", "g", False),
+            ("traces", None, 0, "g", True),
+            ("traces", None, "", "g", False),
             # Test with values < X g
             ("<0.5", "g", "0.5", "g", True),
             ("<0.6", "g", "0.5", "g", False),

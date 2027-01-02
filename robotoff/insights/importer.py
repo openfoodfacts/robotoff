@@ -1643,15 +1643,14 @@ class NutrientExtractionImporter(InsightImporter):
         current_value: str | float | int | None,
         current_unit: str | None,
     ) -> bool:
-        if predicted_value == "traces":
-            return current_value == "traces" or (
-                current_value is not None
-                # We consider that "traces" is equivalent to 0
-                and math.isclose(float(current_value), 0.0)
-            )
+        if current_value is None or current_value == "":
+            return False
 
-        # If current value or unit is missing (null or empty string), we stop here
-        if not current_value or not current_unit:
+        if predicted_value == "traces":
+            # We consider that "traces" is equivalent to 0
+            return current_value == "traces" or math.isclose(float(current_value), 0.0)
+
+        if not current_unit:
             return False
 
         # If one of the unit is missing, we cannot compare the values, so we
