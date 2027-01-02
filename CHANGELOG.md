@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.87.1](https://github.com/openfoodfacts/robotoff/compare/v1.87.0...v1.87.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **api:** match unprefixed brand tags in logo search ([#1951](https://github.com/openfoodfacts/robotoff/issues/1951)) ([ed42589](https://github.com/openfoodfacts/robotoff/commit/ed42589574258330ecc4696c138641040844fbde))
+* avoid slow backtracking in two weight regexes ([#2007](https://github.com/openfoodfacts/robotoff/issues/2007)) ([fb11f78](https://github.com/openfoodfacts/robotoff/commit/fb11f78268b4037877d529bdb67c1f5b3b3ac1f0))
+* clip OCR boxes fully outside the image ([#2020](https://github.com/openfoodfacts/robotoff/issues/2020)) ([852ce0d](https://github.com/openfoodfacts/robotoff/commit/852ce0dbfb9cea5f565df3835ca3fa1ac1b905e2))
+* create an ingredient_detection insight even if call to Product Opener failed ([#2053](https://github.com/openfoodfacts/robotoff/issues/2053)) ([f9a905a](https://github.com/openfoodfacts/robotoff/commit/f9a905adb3fa8de15f834e76d975cfc8412d005f))
+* download only configured taxonomies ([#2009](https://github.com/openfoodfacts/robotoff/issues/2009)) ([be3ba27](https://github.com/openfoodfacts/robotoff/commit/be3ba27c786cd4e25262e0f3d36a3665d83b96c1))
+* fix unit test in test_full_extraction_batch.py ([14c4507](https://github.com/openfoodfacts/robotoff/commit/14c45077f8d8b10efc7f625f4b43db5359209c80))
+* handle thousands separators in kJ values ([#2036](https://github.com/openfoodfacts/robotoff/issues/2036)) ([b671688](https://github.com/openfoodfacts/robotoff/commit/b6716888c5bebca94bc5ec64a9fd26307dcea650))
+* ignore weight values that are too large to be a float ([#1988](https://github.com/openfoodfacts/robotoff/issues/1988)) ([2d0e293](https://github.com/openfoodfacts/robotoff/commit/2d0e29387a2580c0aff925d9fc241218b5ba112d))
+* make all unit tests runnable without DB ([1ed25cf](https://github.com/openfoodfacts/robotoff/commit/1ed25cf604ee7d6cbacdefcace6e9582369231e6))
+* normalize accented AOC category tags ([#1989](https://github.com/openfoodfacts/robotoff/issues/1989)) ([21511bc](https://github.com/openfoodfacts/robotoff/commit/21511bc3bc27bcae1e8d9bfcb7178fd538938c31)), closes [#1957](https://github.com/openfoodfacts/robotoff/issues/1957)
+* **nutrition:** apply inequality prefix after unit heuristic ([#2000](https://github.com/openfoodfacts/robotoff/issues/2000)) ([ae0dfaf](https://github.com/openfoodfacts/robotoff/commit/ae0dfaf120feab1548e6d9d9b31751e94154695a))
+* **ocr:** add missing Portuguese nutrient vocabulary and fix regex wo… ([#1933](https://github.com/openfoodfacts/robotoff/issues/1933)) ([38cb09b](https://github.com/openfoodfacts/robotoff/commit/38cb09b650b47955194089b60b101466a091d1e5))
+* **ocr:** ignore dates inside longer digit series ([#2044](https://github.com/openfoodfacts/robotoff/issues/2044)) ([2ddbedb](https://github.com/openfoodfacts/robotoff/commit/2ddbedbd2281fdccd19f71b90e123470971b256a))
+* **ocr:** match plural nutrient names again ([#2043](https://github.com/openfoodfacts/robotoff/issues/2043)) ([e5929d2](https://github.com/openfoodfacts/robotoff/commit/e5929d29d0944b8c51c5f55d16192dee9f87d0c4))
+* **ocr:** use a date-relative window for expiration dates ([#1915](https://github.com/openfoodfacts/robotoff/issues/1915)) ([2d5b733](https://github.com/openfoodfacts/robotoff/commit/2d5b7335c6efd4170c5caded2251dcd94edb981b))
+* read and write OCR dictionaries as UTF-8 ([#2022](https://github.com/openfoodfacts/robotoff/issues/2022)) ([d168f4a](https://github.com/openfoodfacts/robotoff/commit/d168f4a068053cbc7797221f9774adade32182c4))
+* respect error_raise for truncated JPEG headers ([#2021](https://github.com/openfoodfacts/robotoff/issues/2021)) ([5f7f69d](https://github.com/openfoodfacts/robotoff/commit/5f7f69d04198e427bc549baf26f58a10e23de03b))
+* skip the AOC category regexes when the text has no mention ([#2008](https://github.com/openfoodfacts/robotoff/issues/2008)) ([5cf0c43](https://github.com/openfoodfacts/robotoff/commit/5cf0c4397ee990e27a115312cd6a86729405fb1c))
+
+
+### Technical
+
+* link nutrition table annotation guidelines ([#2037](https://github.com/openfoodfacts/robotoff/issues/2037)) ([6e516da](https://github.com/openfoodfacts/robotoff/commit/6e516da9c317bcdf88a6b575cf2d49b707ba8b2f))
+* update AGENTS.md ([06f8598](https://github.com/openfoodfacts/robotoff/commit/06f85986eea9d23890f6fa4567ca31b294a04ef7))
+* update the ingredient detection threshold ([#2042](https://github.com/openfoodfacts/robotoff/issues/2042)) ([4e765c1](https://github.com/openfoodfacts/robotoff/commit/4e765c1d6adb52cb80321ea5e4b704a937b7f075))
+* update version in uv.lock ([d6f4ae7](https://github.com/openfoodfacts/robotoff/commit/d6f4ae71d82436221bce4da7107e577481401d6d))
+
 ## [1.87.0](https://github.com/openfoodfacts/robotoff/compare/v1.86.0...v1.87.0) (2026-12-31)
 
 
