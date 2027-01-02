@@ -391,12 +391,13 @@ class TestUpdateBatchJobStatuses:
         output_lines = "\n".join(
             [
                 _output_line("1", _completion_body(json.dumps(payload))),
-                # We're not supposed to have errors in this file, so it's
-                # a `invalid_scaleway_schema`
-                _output_line(
-                    "2",
-                    None,
-                    status_code=500,
+                # null response -> invalid_scaleway_schema
+                json.dumps(
+                    {
+                        "id": "9f1a9b0a-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+                        "custom_id": "2",
+                        "response": None,
+                    }
                 ),
             ]
         )
