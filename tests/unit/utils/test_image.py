@@ -14,7 +14,7 @@ from robotoff.utils.image import (
 
 
 @pytest.mark.parametrize("mode", ["RGB", "RGBA", "L"])
-def test_convert_image_to_array(mode):
+def test_convert_image_to_array(mode: str) -> None:
     image = Image.new("RGB", (3, 2))
     image.putpixel((2, 1), (255, 128, 3))
     image = image.convert(mode)
